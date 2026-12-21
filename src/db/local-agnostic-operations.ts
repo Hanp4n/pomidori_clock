@@ -39,8 +39,13 @@ const buildSoftDeleteOperation = (
   table: string,
   idValue: unknown,
   idKey = 'id',
+  // Syncable tables must also bump updated_at and clear is_synced, otherwise
+  // the tombstone loses last-write-wins and never reaches other devices.
+  syncable = true,
 ): SqlOperation => ({
-  sql: `UPDATE "${table}" SET "deleted_at" = $1 WHERE "${idKey}" = $2`,
+  sql: syncable
+    ? `UPDATE "${table}" SET "deleted_at" = $1, "updated_at" = $1, "is_synced" = 0 WHERE "${idKey}" = $2`
+    : `UPDATE "${table}" SET "deleted_at" = $1 WHERE "${idKey}" = $2`,
   values: [new Date().toISOString(), idValue],
 });
 
@@ -120,7 +125,7 @@ export const updateAppState = (session: Record<string, unknown>): SqlOperation =
   buildUpdateOperation('AppState', session);
 
 export const deleteAppState = (session: Record<string, unknown>): SqlOperation =>
-  buildSoftDeleteOperation('AppState', session.id);
+  buildSoftDeleteOperation('AppState', session.id, 'id', false);
 
 export const hardDeleteAppState = (session: Record<string, unknown>): SqlOperation =>
   buildHardDeleteOperation('AppState', session.id);
@@ -132,7 +137,7 @@ export const updateUser = (user: Record<string, unknown>): SqlOperation =>
   buildUpdateOperation('User', user);
 
 export const deleteUser = (user: Record<string, unknown>): SqlOperation =>
-  buildSoftDeleteOperation('User', user.id);
+  buildSoftDeleteOperation('User', user.id, 'id', false);
 
 export const hardDeleteUser = (user: Record<string, unknown>): SqlOperation =>
   buildHardDeleteOperation('User', user.id);

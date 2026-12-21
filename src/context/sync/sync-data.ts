@@ -1,283 +1,153 @@
 import { getDb } from "@/db/db";
 import { supabase } from "../../db/supabase";
 import { getOperation } from "../../db/local-agnostic-operations";
+import { getMapper } from "./sync-mappers";
+import { diff, isNewer, type SyncableRegistry } from "./sync-diff";
+
+export { isNewer } from "./sync-diff";
 
 const db = getDb();
+const PAGE_SIZE = 1000;
+const ID_CHUNK = 200;
 
-// Timestamps arrive in three shapes: sqlite naive "YYYY-MM-DD HH:MM:SS",
-// JS ".000Z" and Postgres "+00:00" — raw string comparison ranks them
-// inconsistently, so parse before comparing. Naive strings are UTC by convention.
-function toMs(ts: string | null | undefined): number {
-  if (!ts) return 0;
-  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:/.test(ts) ? `${ts.replace(" ", "T")}Z` : ts;
-  return Date.parse(iso) || 0;
-}
-
-/** true when `a` is strictly newer than `b`, format-independent */
-export function isNewer(a: string | null | undefined, b: string | null | undefined): boolean {
-  return toMs(a) > toMs(b);
-}
-
-export interface SyncableRegistry {
-  id: string;
-  updated_at: string;
-  deleted_at?: string | null;
-  is_synced?: boolean | number;
-
-  //Rest of the undefined amount of properties
-  [key: string]: unknown;
-}
+type Db = Awaited<ReturnType<typeof getDb>>;
+// The per-table mappers are typed to their own local/remote row shapes; at the
+// sync boundary every table is just "a row with id/updated_at".
+type Mapper = (row: SyncableRegistry) => SyncableRegistry;
 
 /**
- * Tests:
- * 1. table found: a real tableName from the database is received, and as a result the registries for that table are returned.
- * 2. table not found: a tableName that doesn't belong to the schema is received, and as a result there will be returned an empty array.
+ * Reads remote rows, newest first page by page (the API caps a response at
+ * `max_rows`, so a single `.select('*')` silently truncates). Throws on error:
+ * a failed download must never look like "the server has no rows".
  */
-
 export async function downloadOnlineRegistries<T extends SyncableRegistry>(
   tableName: string,
+  filter: { since?: string | null; ids?: string[]; userId?: string } = {},
 ): Promise<T[]> {
-  const { data, error } = await supabase
-    .schema("pomidori_clock")
-    .from(tableName)
-    .select("*");
+  const rows: T[] = [];
 
-  if (error) {
-    console.error(`Error downloading ${tableName} from supabase:`, error);
-    return [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    let query = supabase
+      .schema("pomidori_clock")
+      .from(tableName)
+      .select("*")
+      .order("updated_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (filter.userId) query = query.eq("user_id", filter.userId);
+    if (filter.since) query = query.gt("updated_at", filter.since);
+    if (filter.ids) query = query.in("id", filter.ids);
+
+    const { data, error } = await query;
+    if (error) throw new Error(`Error downloading ${tableName}: ${error.message}`);
+
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGE_SIZE) return rows;
   }
-
-  return data as T[];
 }
 
 /**
- * Tests:
- * 1. not found table, null registries...
+ * Uploads the local rows that are newer than (or missing from) the server.
+ * Only the remote versions of the pending ids are fetched, so a push stays
+ * cheap no matter how much history the user has.
  */
-
-export async function mergeAndUploadRegistries<
-  TLocal extends SyncableRegistry,
-  TRemote extends SyncableRegistry,
->(
+export async function pushTable(
   tableName: string,
-  localRegistries: TLocal[],
-  toRemote: (local: TLocal) => TRemote,
-  mergeKey: keyof TRemote & string = "id" as keyof TRemote & string,
+  localRegistries: SyncableRegistry[],
 ): Promise<void> {
-  if (!db) return;
+  if (!db || localRegistries.length === 0) return;
   const conn = await db;
-  const toDelete = localRegistries.filter((r) => r.deleted_at);
-  const toUpsert = localRegistries.filter((r) => !r.deleted_at);
+  const toRemote = getMapper(tableName, "localToRemote") as unknown as Mapper;
 
-  // 1. deleting registries
-  for (const registry of toDelete) {
-    await deleteRegistry(registry, tableName);
+  const remote: SyncableRegistry[] = [];
+  for (let i = 0; i < localRegistries.length; i += ID_CHUNK) {
+    const ids = localRegistries.slice(i, i + ID_CHUNK).map((row) => row.id);
+    remote.push(...(await downloadOnlineRegistries(tableName, { ids })));
   }
 
-  if (toUpsert.length > 0) {
-    const mappedLocalRegistries = toUpsert.map(toRemote);
-    const onlineRegistries = await downloadOnlineRegistries<TRemote>(tableName);
+  const { toPush } = diff(localRegistries, remote);
+  if (toPush.length === 0) return;
 
-    const merged = await mergeRegistries(
-      mappedLocalRegistries,
-      onlineRegistries,
-      mergeKey,
-      tableName,
-    );
-
-    for (const registry of merged) {
-      // console.log(
-      //   `Uploading ${tableName} registry ${registry.id} to supabase: `,
-      //   registry,
-      // );
-
-      // 2. Uploading registries
-      const { error } = await supabase
-        .schema("pomidori_clock")
-        .from(tableName)
-        .upsert(registry as any, { onConflict: mergeKey });
-
-      const toUpsertRegistry = toUpsert.find((r) => r.id === registry.id);
-      if (toUpsertRegistry && isNewer(registry.updated_at, toUpsertRegistry.updated_at)) {
-        // console.log(
-        //   `Registry ${registry.id} in ${tableName} was updated on the server. Updating local registry to match server.`,
-        // );
-
-        // 3. Automatic synchronisation for the registries that demonstrated being newer from the remote database
-        const updateOperation = getOperation(tableName, "UPDATE");
-        const { sql, values } = updateOperation(registry);
-        await conn.execute(sql, values);
-      }
-
-      if (error)
-        throw new Error(`Error uploading ${tableName} to supabase:`, error);
-    }
-
-    // 4. Flag the uploaded registries as synced — but only if unchanged since the
-    // snapshot we uploaded, so an edit landing mid-push stays is_synced = 0 and
-    // rides the next push instead of being lost.
-    const snapshotById = new Map(toUpsert.map((r) => [r.id, r]));
-    for (const registry of merged) {
-      const snapshot = snapshotById.get(registry.id);
-      if (!snapshot) continue;
-      // TaskCategory has no updated_at column (immutable link table)
-      await conn.execute(
-        tableName === 'TaskCategory'
-          ? `UPDATE "${tableName}" SET is_synced = 1 WHERE id = $1`
-          : `UPDATE "${tableName}" SET is_synced = 1 WHERE id = $1 AND updated_at = $2`,
-        tableName === 'TaskCategory' ? [snapshot.id] : [snapshot.id, snapshot.updated_at],
-      );
-    }
-  }
-}
-
-export async function mergeOnlineWithLocal<
-  TLocal extends SyncableRegistry,
-  TRemote extends SyncableRegistry,
->(
-  tableName: string,
-  localRegistries: TLocal[],
-  onlineRegistries: TRemote[],
-  toLocal: (remote: TRemote) => TLocal,
-  mergeKey: keyof TLocal & string = "id" as keyof TLocal & string,
-): Promise<TLocal[]> {
-  const mappedOnlineData = onlineRegistries.map(toLocal);
-  const merged = await mergeRegistries(
-    localRegistries,
-    mappedOnlineData,
-    mergeKey,
-    tableName,
-  );
-  return merged;
-}
-/**
- * Merge the local registries with the online registries, adding and replacing registries depending if they are not present in the local database
- * or they demonstrate being newer than the equally local registry
- * @param localRegistries 
- * @param onlineRegistries 
- * @param mergeKey 
- * @param tableName 
- * @returns 
- */
-async function mergeRegistries<T extends SyncableRegistry>(
-  localRegistries: T[],
-  onlineRegistries: T[],
-  mergeKey: keyof T & string = "id" as keyof T & string,
-  tableName: string,
-): Promise<T[]> {
-  const merged = new Map<T[keyof T & string], T>();
-
-  // 1. Fill the list with the local registries
-  localRegistries.forEach((registry) =>
-    merged.set(registry[mergeKey], registry),
-  );
-
-  // 2. Add / Replace the registries from the list with the registries of the remote database
-  for (const onlineRegistry of onlineRegistries) {
-    const key = onlineRegistry[mergeKey];
-    const localRegistry = merged.get(key);
-
-    // If there is not an equal local registry in the remote database,
-    // the registry is added directly
-    if (!localRegistry) {
-      merged.set(key, onlineRegistry);
-      continue;
-    }
-
-    // If a registry has a deleted_at flag, then is removed from the list and both databases
-    if (localRegistry.deleted_at) {
-      merged.delete(key);
-      await deleteRegistry(localRegistry, tableName);
-      continue;
-    }
-
-    const localUpdated = localRegistry.updated_at;
-    const onlineUpdated = onlineRegistry.updated_at;
-
-    // If an online registry demonstrates being newer, then is replaced
-    if (isNewer(onlineUpdated, localUpdated)) {
-      merged.set(key, onlineRegistry);
-    }
-  }
-
-  return Array.from(merged.values());
-}
-
-/**
- * Deletes a registry from both the local database and the Supabase remote database.
- * @param registry 
- * @param tableName 
- * @returns 
- */
-async function deleteRegistry<T extends SyncableRegistry>(
-  registry: T,
-  tableName: string,
-): Promise<void> {
-  if (!db) {
-    return;
-  }
-  const conn = await db;
-  if (tableName === 'Category') {
-    const {sql, values} = getOperation('TaskCategory', 'HARD_DELETE')(registry);
-    await conn.execute(sql, values);
-  }
-
-  const {sql, values} = getOperation(tableName, 'HARD_DELETE')(registry);
-  await conn
-    .execute(sql, values)
-    .catch((error) => {
-      console.error(
-        `Error deleting ${tableName} registry ${registry.id} from local database:`,
-        error,
-      );
-    });
-
-  // Delete from supabase remote database as well
   const { error } = await supabase
     .schema("pomidori_clock")
     .from(tableName)
-    .delete()
-    .eq("id", registry.id);
+    .upsert(toPush.map(toRemote), { onConflict: "id" });
+  if (error) throw new Error(`Error uploading ${tableName}: ${error.message}`);
 
-  if (error) {
-    console.error(
-      `Error deleting ${tableName} registry ${registry.id} from supabase:`,
-      error,
+  // Mark as synced only if the row is unchanged since the snapshot we uploaded,
+  // so an edit landing mid-push stays is_synced = 0 and rides the next push.
+  for (const row of toPush) {
+    await conn.execute(
+      `UPDATE "${tableName}" SET "is_synced" = 1 WHERE "id" = $1 AND "updated_at" = $2`,
+      [row.id, row.updated_at],
     );
   }
 }
 
-
 /**
- * Reconciles deletions between local and online registries.
- * If a local registry is marked as synced but does not exist in the online registries, it will be deleted from the local database.
- * @param tableName
- * @param localRegistries 
- * @param onlineRegistries 
- * @returns 
+ * Applies the remote rows changed since the last pull. Deletes never happen
+ * here: a deletion is a tombstone (deleted_at set), which arrives as an
+ * ordinary newer row.
  */
-export async function reconcileDeletions<
-  TLocal extends SyncableRegistry,
-  TRemote extends SyncableRegistry,
->(
+export async function pullTable(
   tableName: string,
-  localRegistries: TLocal[],
-  onlineRegistries: TRemote[],
-): Promise<TLocal[]> {
-  if (!db) return localRegistries;
+  userId: string,
+): Promise<void> {
+  if (!db) return;
   const conn = await db;
+  const toLocal = getMapper(tableName, "remoteToLocal") as unknown as Mapper;
 
-  const onlineIds = new Set(onlineRegistries.map((r) => r.id));
+  const cursor = await readCursor(conn, tableName);
+  const remote = await downloadOnlineRegistries(tableName, { since: cursor, userId });
+  if (remote.length === 0) return;
 
-  const survivors: TLocal[] = [];
-  for (const registry of localRegistries) {
-    if (registry.is_synced && !onlineIds.has(registry.id)) {
-      await conn.execute(`DELETE FROM "${tableName}" WHERE id = $1`, [
-        registry.id,
-      ]);
-    } else {
-      survivors.push(registry);
-    }
+  const localRows: SyncableRegistry[] = [];
+  for (let i = 0; i < remote.length; i += ID_CHUNK) {
+    const ids = remote.slice(i, i + ID_CHUNK).map((row) => row.id);
+    const placeholders = ids.map((_, index) => `$${index + 1}`).join(", ");
+    localRows.push(
+      ...(await conn.select<SyncableRegistry[]>(
+        `SELECT * FROM "${tableName}" WHERE "id" IN (${placeholders})`,
+        ids,
+      )),
+    );
   }
-  return survivors;
+  const localById = new Map(localRows.map((row) => [row.id, row]));
+
+  const { toApply } = diff(localRows, remote.map(toLocal));
+  for (const row of toApply) {
+    const local = localById.get(row.id);
+    const operation = getOperation(tableName, local ? "UPDATE" : "INSERT")(row);
+    if (local) {
+      // Only apply the remote row if the local row is unchanged since this
+      // pull read it. An edit landing mid-pull keeps is_synced = 0 and wins
+      // the next push.
+      operation.values.push(local.updated_at);
+      operation.sql += ` AND "updated_at" = $${operation.values.length}`;
+    }
+    await conn.execute(operation.sql, operation.values);
+  }
+
+  const newest = remote.reduce(
+    (max, row) => (isNewer(row.updated_at, max) ? row.updated_at! : max),
+    cursor ?? "",
+  );
+  if (newest) await writeCursor(conn, tableName, newest);
+}
+
+async function readCursor(conn: Db, tableName: string): Promise<string | null> {
+  const rows = await conn.select<{ last_pulled_at: string }[]>(
+    `SELECT "last_pulled_at" FROM "SyncCursor" WHERE "table_name" = $1`,
+    [tableName],
+  );
+  return rows[0]?.last_pulled_at ?? null;
+}
+
+async function writeCursor(conn: Db, tableName: string, value: string): Promise<void> {
+  await conn.execute(
+    `INSERT INTO "SyncCursor" ("table_name", "last_pulled_at") VALUES ($1, $2)
+     ON CONFLICT ("table_name") DO UPDATE SET "last_pulled_at" = excluded."last_pulled_at"`,
+    [tableName, value],
+  );
 }

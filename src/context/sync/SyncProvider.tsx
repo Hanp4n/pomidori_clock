@@ -1,11 +1,10 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useIsOnline } from '../connectivity/ConnectivityHook';
 import { useAuth } from '../auth/AuthHook';
-import { downloadOnlineRegistries, mergeAndUploadRegistries, mergeOnlineWithLocal, reconcileDeletions, isNewer } from '@/context/sync/sync-data';
+import { pullTable, pushTable } from '@/context/sync/sync-data';
+import type { SyncableRegistry } from '@/context/sync/sync-diff';
 import { useDb } from '../db/DbHook';
-import { getMapper } from '@/context/sync/sync-mappers';
 import { onLocalChange } from '@/context/sync/sync-bus';
-import { getOperation } from '@/db/local-agnostic-operations';
 import { supabase } from '@/db/supabase';
 import { SyncContext, type RemoteChanges, type SyncStatus } from './SyncContext';
 import type { LocalUser } from '@/db/schema.sqlite';
@@ -26,6 +25,18 @@ const scheduleRetry = (kind: 'pull' | 'push', tables: string[]) => {
   }, 1000);
 }
 
+// Serialize pulls and pushes. The 300s timer, realtime events, reconnect and
+// provider mounts all fire independently and used to overlap on the same rows.
+const chains: Record<'pull' | 'push', Promise<unknown>> = {
+  pull: Promise.resolve(),
+  push: Promise.resolve(),
+};
+const serial = <T,>(kind: 'pull' | 'push', task: () => Promise<T>): Promise<T> => {
+  const run = chains[kind].then(task, task);
+  chains[kind] = run.catch(() => undefined);
+  return run;
+};
+
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const isOnline = useIsOnline();
   const { status: authStatus, localUserId, user, setUser, setLocalUserId, setStatus: setAuthStatus, refreshSession } = useAuth();
@@ -35,35 +46,27 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const db = useDb();
 
   const pushTables = useCallback(async (tables: string[] = ALL_TABLES) => {
-    // console.log("pushTables: status: " + JSON.stringify({isOnline, db, authStatus}))
     if (!db || !isOnline || authStatus !== 'authenticated') return;
-    setStatus('syncing');
-    try {
-      console.log("Table order:", tables)
-      for (const table of tables) {
-        const pushingQuery = table === "TaskCategory" ?
-          `SELECT tc.* FROM "TaskCategory" tc
-       JOIN "Task" t ON t.id = tc.task_id
-       WHERE t.user_id = $1 AND (tc.is_synced = 0 OR tc.deleted_at IS NOT NULL)`
-          : `SELECT * FROM "${table}" WHERE user_id = $1 AND (is_synced = 0 OR deleted_at IS NOT NULL)`
+    await serial('push', async () => {
+      setStatus('syncing');
+      try {
+        for (const table of tables) {
+          const pendingLocalRegistries = await db.select<SyncableRegistry[]>(
+            `SELECT * FROM "${table}" WHERE user_id = $1 AND (is_synced = 0 OR deleted_at IS NOT NULL)`,
+            [localUserId]
+          );
+          if (pendingLocalRegistries.length === 0) continue;
+          await pushTable(table, pendingLocalRegistries);
+        }
 
-        const pendingLocalRegistries = await db.select<any[]>(
-          pushingQuery,
-          [localUserId]
-        );
-        // console.log("Pending local registries for " + table + ": ", pendingLocalRegistries)
-        if (pendingLocalRegistries.length === 0) continue;
-        await mergeAndUploadRegistries<any, any>(table, pendingLocalRegistries, getMapper(table, 'localToRemote'));
+        setLastSyncedAt(new Date());
+        setStatus('idle');
+      } catch (err) {
+        setStatus('error');
+        console.error("Error pushing: ", err)
+        scheduleRetry('push', tables);
       }
-
-      setLastSyncedAt(new Date());
-      setStatus('idle');
-      // console.log("pushTables: finishing sync process");
-    } catch (err) {
-      setStatus('error');
-      console.error("Error pushing: ", err)
-      scheduleRetry('push', tables);
-    }
+    });
   }, [db, isOnline, authStatus, localUserId]);
 
   const notifyRemoteChange = (tableName: string, isRemoteSynced: boolean, prev: RemoteChanges[] = remoteChanges) => {
@@ -79,70 +82,25 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const pullFromRemote = useCallback(async (tables: string[] = ALL_TABLES) => {
     if (!db || !isOnline || authStatus !== 'authenticated') return;
 
-    setStatus('syncing');
-    try {
-      await Promise.all(tables.map(async (tableName) => {
-        console.log("pulling ", tableName)
-        const pullingQuery = tableName === 'TaskCategory'
-          ? `SELECT tc.* FROM "TaskCategory" tc
-       JOIN "Task" t ON t.id = tc.task_id
-       WHERE t.user_id = $1`
-          : `SELECT * FROM "${tableName}" WHERE user_id = $1`
+    await serial('pull', async () => {
+      setStatus('syncing');
+      try {
+        for (const table of tables) {
+          await pullTable(table, localUserId);
+          setRemoteChanges(prev => [
+            ...prev.filter(rc => rc.table !== table),
+            { table, remoteSynced: false },
+          ]);
+        }
 
-        const localRegistries = await db.select<any[]>(
-          pullingQuery,
-          [localUserId]
-        );
-
-        const onlineRegistries = await downloadOnlineRegistries(tableName);
-
-        const reconciledLocal = await reconcileDeletions(tableName, localRegistries, onlineRegistries);
-        const localById = new Map(reconciledLocal.map((r) => [r.id, r]));
-
-        const mergedRegistries = await mergeOnlineWithLocal<any, any>(tableName, reconciledLocal, onlineRegistries, getMapper(tableName, 'remoteToLocal'));
-
-        // Only write rows that are actually missing locally or remotely newer —
-        // rewriting the whole table on every pull flooded the DB with thousands
-        // of no-op writes per sync.
-        const toWrite = mergedRegistries.filter((registry) => {
-          const local = localById.get(registry.id);
-          return !local || isNewer(registry.updated_at, local.updated_at);
-        });
-
-        await Promise.all(
-          toWrite.map(async (registry) => {
-            console.log("creating a new registry for", tableName)
-            const local = localById.get(registry.id);
-            const operationType: 'INSERT' | 'UPDATE' = local ? 'UPDATE' : 'INSERT';
-            const sqlOperation = getOperation(tableName, operationType)(registry);
-            if (tableName === 'TaskCategory' && operationType === 'UPDATE') {
-              // don't resurrect a link the user removed while this pull was in flight
-              sqlOperation.sql += ' AND "deleted_at" IS NULL';
-            }
-            if (operationType === 'UPDATE') {
-              // Only apply the remote row if the local row is unchanged since this
-              // pull read it — exact match, immune to timestamp format drift. An edit
-              // landing mid-pull keeps is_synced = 0 and wins the next push.
-              sqlOperation.values.push(local!.updated_at);
-              sqlOperation.sql += ` AND "updated_at" = $${sqlOperation.values.length}`;
-            }
-            await db.execute(sqlOperation.sql, [...sqlOperation.values]).catch(err => {
-              console.error("Error pulling ", registry, ":", err)
-            })
-
-          })
-        );
-        setRemoteChanges(prev => notifyRemoteChange(tableName, false, prev))
-      }));
-
-      setLastSyncedAt(new Date());
-      setStatus('idle');
-    } catch (err) {
-      setStatus('error')
-      console.error("Error pulling: ", err);
-      scheduleRetry('pull', tables);
-    }
-
+        setLastSyncedAt(new Date());
+        setStatus('idle');
+      } catch (err) {
+        setStatus('error')
+        console.error("Error pulling: ", err);
+        scheduleRetry('pull', tables);
+      }
+    });
   }, [db, isOnline, authStatus, localUserId]);
 
   // Keep latest pull/push available to scheduleRetry (set in an effect so the
@@ -153,7 +111,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, [pullFromRemote, pushTables]);
 
   const sync = useCallback(async () => {
-    // console.log("sync: starting sync process")
     if (!db || !isOnline || authStatus !== 'authenticated') {
       return;
     }
@@ -179,7 +136,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     if (!db) {
       return;
     }
-    console.log("AppState refresh triggered")
     const activeUserID = async () => {
       const activeUsersList = await db.select<{ active_user_id: string | null }[]>(
         "SELECT active_user_id FROM AppState"
@@ -231,10 +187,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     ALL_TABLES.forEach((table) => {
       channel = channel.on('postgres_changes',
-        { event: '*', schema: 'pomidori_clock', table, filter: table === 'TaskCategory' ? undefined : `user_id=eq.${localUserId}` },
+        { event: '*', schema: 'pomidori_clock', table, filter: `user_id=eq.${localUserId}` },
         async () => {
-          console.log("Detected changes in Supabase for " + table)
-          
           await pullFromRemote([table])
         }
       );
@@ -251,7 +205,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   // Semi-automatic pushing once there is any changes in the local database.
   // The changes are made once 'notifyLocalChange(table)' is called.
   useEffect(() => {
-    // console.log("User: ", authStatus);
     if (!db || !isOnline || authStatus !== 'authenticated') return;
 
     let timeout: ReturnType<typeof setTimeout>;
@@ -262,8 +215,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(timeout);
       timeout = setTimeout(async () => {
         const tables = Array.from(pendingTables);
-        if (tables.find(t => t === "TaskCategory")) console.log("Pushin TaskCategory rows...")
-        if (tables.find(t => t === "Task")) console.log("Pushin Task rows...")
         pendingTables.clear();
         await pushTables(tables);
       }, 2000);
@@ -296,4 +247,3 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     </SyncContext.Provider>
   );
 }
-

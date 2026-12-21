@@ -56,6 +56,18 @@ pub fn run() {
             sql: include_str!("../../src/db/migrations/sqlite/pomidori_clock_local_v9.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 10,
+            description: "task_category_sync_columns_and_cursor",
+            sql: include_str!("../../src/db/migrations/sqlite/pomidori_clock_local_v10.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 11,
+            description: "add_completed_to_pomodoro_session",
+            sql: include_str!("../../src/db/migrations/sqlite/pomidori_clock_local_v11.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
     //println!("Running Tauri application with SQL migrations...");
     #[allow(unused_mut)]
@@ -67,7 +79,9 @@ pub fn run() {
         )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_connectivity::init())
-        .plugin(tauri_plugin_shell::init());
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init());
 
     #[cfg(desktop)]
     {

@@ -6,12 +6,16 @@ import { useAuth } from '@/context/auth/AuthHook'
 import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
 import PomodoroSettingsForm from './PomodoroSettingsForm'
 
+export type AppSection = 'pomodoro' | 'metrics'
+
 interface AppNavbarProps {
   running?: boolean
   pauseTimer?: () => void
+  active?: AppSection
+  onNavigate?: (section: AppSection) => void
 }
 
-const AppNavbar = ({ running = false, pauseTimer }: AppNavbarProps) => {
+const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigate }: AppNavbarProps) => {
   const navigate = useNavigate()
   const { user, status: authStatus, signOut, exit } = useAuth()
   const isOnline = useIsOnline()
@@ -85,11 +89,21 @@ const AppNavbar = ({ running = false, pauseTimer }: AppNavbarProps) => {
           {/* Sections — desktop tabs */}
           <div className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1.5 lg:flex">
             <div className="flex items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-sm">
-              <button type="button" aria-current="page" className={`${navTabClass} bg-slate-900 text-white hover:bg-slate-800`}>
+              <button
+                type="button"
+                aria-current={active === 'pomodoro' ? 'page' : undefined}
+                onClick={() => onNavigate?.('pomodoro')}
+                className={`${navTabClass} ${active === 'pomodoro' ? 'bg-slate-900 text-white hover:bg-slate-800' : ''}`}
+              >
                 <BookOpen className="size-4" />
                 Pomodoro
               </button>
-              <button type="button" disabled title="Metrics coming later" className={navTabClass}>
+              <button
+                type="button"
+                aria-current={active === 'metrics' ? 'page' : undefined}
+                onClick={() => onNavigate?.('metrics')}
+                className={`${navTabClass} ${active === 'metrics' ? 'bg-slate-900 text-white hover:bg-slate-800' : ''}`}
+              >
                 <ChartNoAxesColumn className="size-4" />
                 Metrics
               </button>
@@ -146,11 +160,21 @@ const AppNavbar = ({ running = false, pauseTimer }: AppNavbarProps) => {
       {/* Mobile bottom navigation */}
       <nav aria-label="Sections" className="sa-bottom fixed bottom-0 inset-x-0 z-50 border-t border-border/70 bg-background/80 backdrop-blur-md lg:hidden">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-around px-2">
-          <button type="button" aria-current="page" className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-medium text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <button
+            type="button"
+            aria-current={active === 'pomodoro' ? 'page' : undefined}
+            onClick={() => onNavigate?.('pomodoro')}
+            className={`flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active === 'pomodoro' ? 'text-foreground' : 'text-muted-foreground'}`}
+          >
             <BookOpen className="size-5" />
             Pomodoro
           </button>
-          <button type="button" disabled title="Metrics coming later" className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40">
+          <button
+            type="button"
+            aria-current={active === 'metrics' ? 'page' : undefined}
+            onClick={() => onNavigate?.('metrics')}
+            className={`flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active === 'metrics' ? 'text-foreground' : 'text-muted-foreground'}`}
+          >
             <ChartNoAxesColumn className="size-5" />
             Metrics
           </button>

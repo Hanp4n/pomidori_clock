@@ -11,6 +11,8 @@
     "sql:allow-execute",
     "connectivity:default",
     "notification:default",
+    "dialog:allow-save",
+    "fs:allow-write-file",
     {
       "identifier": "shell:allow-execute",
       "allow": [

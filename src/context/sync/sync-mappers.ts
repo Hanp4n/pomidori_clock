@@ -47,6 +47,7 @@ export function taskLocalToRemote(local: LocalTask): RemoteTask {
     is_completed: Boolean(local.is_completed),
     updated_at: local.updated_at,
     created_at: local.created_at,
+    deleted_at: local.deleted_at ?? null,
   };
 }
 
@@ -61,7 +62,7 @@ export function taskRemoteToLocal(remote: RemoteTask): LocalTask {
     is_completed: remote.is_completed ? 1 : 0,
     updated_at: remote.updated_at,
     created_at: remote.created_at,
-    deleted_at: null, // remote has no concept of a deleted task
+    deleted_at: remote.deleted_at ?? null,
     is_synced: 1, // just confirmed from the server, so it's synced by definition
   };
 }
@@ -78,6 +79,7 @@ export function categoryLocalToRemote(local: LocalCategory): RemoteCategory {
     color: local.color,
     updated_at: local.updated_at,
     created_at: local.created_at,
+    deleted_at: local.deleted_at ?? null,
   };
 }
 
@@ -89,7 +91,7 @@ export function categoryRemoteToLocal(remote: RemoteCategory): LocalCategory {
     color: remote.color,
     updated_at: remote.updated_at,
     created_at: remote.created_at,
-    deleted_at: null,
+    deleted_at: remote.deleted_at ?? null,
     is_synced: 1,
   };
 }
@@ -103,9 +105,12 @@ export function taskCategoryLocalToRemote(
 ): RemoteTaskCategory {
   return {
     id: local.id,
+    user_id: local.user_id,
     task_id: local.task_id,
     category_id: local.category_id,
     created_at: local.created_at,
+    updated_at: local.updated_at,
+    deleted_at: local.deleted_at ?? null,
   };
 }
 
@@ -114,10 +119,12 @@ export function taskCategoryRemoteToLocal(
 ): LocalTaskCategory {
   return {
     id: remote.id,
+    user_id: remote.user_id,
     task_id: remote.task_id,
     category_id: remote.category_id,
     created_at: remote.created_at,
-    deleted_at: null,
+    updated_at: remote.updated_at,
+    deleted_at: remote.deleted_at ?? null,
     is_synced: 1,
   };
 }
@@ -142,6 +149,7 @@ export function pomodoroConfigLocalToRemote(
     created_at: local.created_at,
     updated_at: local.updated_at,
     restart_on_task_switch: Boolean(local.restart_on_task_switch),
+    deleted_at: local.deleted_at ?? null,
   };
 }
 
@@ -161,7 +169,7 @@ export function pomodoroConfigRemoteToLocal(
     sound_enabled: remote.sound_enabled ? 1 : 0,
     created_at: remote.created_at,
     updated_at: remote.updated_at,
-    deleted_at: null, 
+    deleted_at: remote.deleted_at ?? null,
     is_synced: 1,
     restart_on_task_switch: remote.restart_on_task_switch ? 1 : 0,
   };
@@ -182,7 +190,9 @@ export function pomodoroSessionLocalToRemote(
     duration: local.duration,
     started_at: local.started_at,
     ended_at: local.ended_at,
+    completed: Boolean(local.completed),
     updated_at: local.updated_at,
+    deleted_at: local.deleted_at ?? null,
   };
 }
 
@@ -197,7 +207,9 @@ export function pomodoroSessionRemoteToLocal(
     duration: remote.duration,
     started_at: remote.started_at,
     ended_at: remote.ended_at,
+    completed: remote.completed ? 1 : 0,
     updated_at: remote.updated_at,
+    deleted_at: remote.deleted_at ?? null,
     is_synced: 1,
   };
 }
@@ -217,6 +229,7 @@ export function timerStateLocalToRemote(local: LocalTimerState): RemoteTimerStat
     task_id: local.task_id ?? null,
     created_at: local.created_at,
     updated_at: local.updated_at,
+    deleted_at: local.deleted_at ?? null,
   };
 }
 
@@ -231,7 +244,7 @@ export function timerStateRemoteToLocal(remote: RemoteTimerState): LocalTimerSta
     task_id: remote.task_id ?? null,
     created_at: remote.created_at,
     updated_at: remote.updated_at,
-    deleted_at: null,
+    deleted_at: remote.deleted_at ?? null,
     is_synced: 1,
   };
 }

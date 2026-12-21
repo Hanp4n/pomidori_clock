@@ -29,6 +29,11 @@ tauri-plugin-os = "2.3.2"
 tauri-plugin-connectivity = { git = "https://github.com/silvermine/tauri-plugin-connectivity" }
 tauri-plugin-notification = "2.3.3"
 tauri-plugin-shell = "2"
+# `~` not `^`: these must stay on the same minor as the @tauri-apps/plugin-*
+# packages below, or Tauri refuses to start. `^2.7` would allow 2.9.0 and drag
+# the whole tauri core up with it.
+tauri-plugin-dialog = "~2.7"
+tauri-plugin-fs = "~2.5"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri-plugin-keyring = "0.1"

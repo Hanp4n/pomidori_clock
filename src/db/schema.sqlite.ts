@@ -84,7 +84,9 @@ export type LocalPomodoroSession = {
   duration: number;
   started_at: string;
   ended_at: string | null;
+  completed: 1 | 0;
   updated_at: string;
+  deleted_at?: string | null;
   is_synced: 1 | 0;
 };
 
@@ -96,7 +98,9 @@ export type NewLocalPomodoroSession = {
   task_id?: string | null;
   duration?: number;
   ended_at?: string | null;
+  completed?: 1 | 0;
   updated_at?: string;
+  deleted_at?: string | null;
   is_synced?: 1 | 0;
 };
 
@@ -124,18 +128,22 @@ export type NewLocalCategory = {
 
 export type LocalTaskCategory = {
   id: string;
+  user_id: string;
   task_id: string;
   category_id: string;
   created_at: string;
+  updated_at: string;
   deleted_at: string | null;
   is_synced: 1 | 0;
 };
 
 export type NewLocalTaskCategory = {
   id: string;
+  user_id: string;
   task_id: string;
   category_id: string;
   created_at?: string;
+  updated_at?: string;
   deleted_at?: string | null;
   is_synced?: 1 | 0;
 };

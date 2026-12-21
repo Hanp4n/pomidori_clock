@@ -98,7 +98,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   const lastAppliedConfig = useRef<LocalPomodoroConfig | null>(null)
   const didRestoreRef = useRef(false)
   const [endAt, setEndAt] = useState<number | null>(null)
-  const finishSessionRef = useRef<(chosen?: TimerMode) => void>(() => {})
+  const finishSessionRef = useRef<(chosen?: TimerMode, completed?: boolean) => void>(() => {})
 
   const selectedTask: LocalTask | undefined =
     tasks.find(t => t.id === selectedTaskId && t.is_completed !== 1)
@@ -222,14 +222,14 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   }, [remoteChanges, db, config, localUserId, notifyRemoteChange, setRemoteChanges, applyRestoredSnapshot])
 
   // Background writer only — fire-and-forget, never blocks the mode transition.
-  const logSession = useCallback((type: 'focus' | 'short_break' | 'long_break', startedAt: string) => {
+  const logSession = useCallback((type: 'focus' | 'short_break' | 'long_break', startedAt: string, completed = false) => {
     if (!db || !localUserId) return
     const endedAt = new Date().toISOString()
     const duration = Math.max(0, Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000))
     db.execute(
-      `INSERT INTO "PomodoroSession" ("id", "user_id", "task_id", "type", "duration", "started_at", "ended_at", "updated_at", "is_synced")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 0)`,
-      [crypto.randomUUID(), localUserId, activeSelectedTaskId, type, duration, startedAt, endedAt],
+      `INSERT INTO "PomodoroSession" ("id", "user_id", "task_id", "type", "duration", "started_at", "ended_at", "completed", "updated_at", "is_synced")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7, 0)`,
+      [crypto.randomUUID(), localUserId, activeSelectedTaskId, type, duration, startedAt, endedAt, completed ? 1 : 0],
     ).then(() => {
       notifyLocalChange('PomodoroSession')
       if (type === 'focus' && activeSelectedTaskId) incrementTaskPomodoros(activeSelectedTaskId)
@@ -239,11 +239,11 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   // Closes the current session and switches modes. Fully synchronous: the session
   // is closed before any async work starts, so rapid skips/expiries can't
   // double-log or queue stale transitions behind IPC round trips.
-  const finishSession = useCallback((chosen?: TimerMode) => {
+  const finishSession = useCallback((chosen?: TimerMode, completed = false) => {
     if (!config || !sessionStartRef.current) return
     const startedAt = sessionStartRef.current
     sessionStartRef.current = null
-    logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', startedAt)
+    logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', startedAt, completed)
 
     let next: TimerMode
     if (chosen) {
@@ -293,7 +293,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     new Audio(finishedSound).play()
     const label = mode === 'focus_time' ? 'Focus session' : mode === 'short_break_time' ? 'Short break' : 'Long break'
     sendNativeNotification(`${label} finished!`)
-    finishSessionRef.current()
+    finishSessionRef.current(undefined, true)
   }, [remaining, running, mode])
 
   const handleModeChange = (next: string) => {

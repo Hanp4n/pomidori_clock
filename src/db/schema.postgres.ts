@@ -23,6 +23,7 @@ export type RemotePomodoroConfig = {
   break_auto: number;
   sound_enabled: number;
   restart_on_task_switch: boolean;
+  deleted_at: string | null;
 };
 export type NewRemotePomodoroConfig = {
   id?: string;
@@ -48,6 +49,7 @@ export type RemoteTask = {
   is_completed: boolean;
   updated_at: string;
   created_at: string;
+  deleted_at: string | null;
 };
 export type NewRemoteTask = {
   id?: string;
@@ -69,6 +71,8 @@ export type RemotePomodoroSession = {
   updated_at: string;
   started_at: string;
   ended_at: string | null;
+  completed: boolean;
+  deleted_at: string | null;
 };
 export type NewRemotePomodoroSession = {
   id?: string;
@@ -79,6 +83,7 @@ export type NewRemotePomodoroSession = {
   updated_at: string;
   started_at: string;
   ended_at?: string | null;
+  completed?: boolean;
 };
 export type RemoteCategory = {
   id: string;
@@ -87,6 +92,7 @@ export type RemoteCategory = {
   color: string;
   updated_at: string;
   created_at: string;
+  deleted_at: string | null;
 };
 export type NewRemoteCategory = {
   id?: string;
@@ -98,15 +104,21 @@ export type NewRemoteCategory = {
 };
 export type RemoteTaskCategory = {
   id: string;
+  user_id: string;
   task_id: string;
   category_id: string;
   created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
 };
 export type NewRemoteTaskCategory = {
   id?: string;
+  user_id: string;
   task_id: string;
   category_id: string;
   created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
 };
 export type RemoteRequest = {
   id: string;
@@ -140,6 +152,7 @@ export type RemoteTimerState = {
   task_id: string | null;
   created_at: string;
   updated_at: string;
+  deleted_at: string | null;
 };
 export type NewRemoteTimerState = {
   id?: string;

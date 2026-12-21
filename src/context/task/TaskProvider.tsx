@@ -67,22 +67,23 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       if (authStatus === "guest") {
         await db.execute(`DELETE FROM "TaskCategory" WHERE "task_id" = $1`, [taskId]);
       } else {
-        await db.execute(`UPDATE "TaskCategory" SET "deleted_at" = $1, "is_synced" = 0 WHERE "task_id" = $2`, [now, taskId]);
+        await db.execute(`UPDATE "TaskCategory" SET "deleted_at" = $1, "updated_at" = $1, "is_synced" = 0 WHERE "task_id" = $2`, [now, taskId]);
       }
       for (const categoryId of tagIds) {
         await db.execute(
-          `INSERT INTO "TaskCategory" ("id", "task_id", "category_id", "created_at", "deleted_at", "is_synced")
-           VALUES ($1, $2, $3, $4, NULL, 0)
+          `INSERT INTO "TaskCategory" ("id", "user_id", "task_id", "category_id", "created_at", "updated_at", "deleted_at", "is_synced")
+           VALUES ($1, $2, $3, $4, $5, $5, NULL, 0)
            ON CONFLICT ("task_id", "category_id") DO UPDATE SET
              "deleted_at" = NULL,
+             "updated_at" = $5,
              "is_synced" = 0`,
-          [crypto.randomUUID(), taskId, categoryId, now],
+          [crypto.randomUUID(), localUserId, taskId, categoryId, now],
         );
       }
     } catch (err) {
       console.error(err);
     }
-  }, [db, authStatus]);
+  }, [db, authStatus, localUserId]);
 
   const addTask = useCallback(async (input: NewTaskInput, tagIds: string[] = []) => {
     if (!db) { console.error('addTask skipped: db unavailable'); return; }
