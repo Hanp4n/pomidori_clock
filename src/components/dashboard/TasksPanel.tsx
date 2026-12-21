@@ -39,18 +39,34 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   const descChars = describeChars(window.innerWidth)
 
   // New Task Form
-  const [newTaskForm, setNewTaskForm] = useState({
+  const [newTaskForm, setNewTaskForm] = useState<{
+    title: string
+    description: string
+    n_pomodoros: number | null
+  }>({
     title: '',
     description: '',
     n_pomodoros: 1,
   })
 
-  const [modifyTaskForm, setModifyTaskForm] = useState({
+  const [modifyTaskForm, setModifyTaskForm] = useState<{
+    title: string
+    description: string
+    n_pomodoros: number | null
+    completed_pomodoros: number | null
+  }>({
     title: '',
     description: '',
     n_pomodoros: 1,
     completed_pomodoros: 0,
   })
+
+  const inputNumber = (input: HTMLInputElement) =>
+    Number.isNaN(input.valueAsNumber) ? null : input.valueAsNumber
+
+  // Empty/0/negative input falls back to 1.
+  const toPomodoros = (value: number | null) =>
+    value !== null && value >= 1 ? Math.floor(value) : 1
 
   const fetchCategories = async (): Promise<Tag[]> => {
     if (!db) return [];
@@ -97,9 +113,9 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
       await db.execute(`DELETE FROM "TaskCategory" WHERE "category_id" = $1`, [catId]);
       await db.execute(`DELETE FROM "Category" WHERE "id" = $1`, [catId]);
     } else {
-      await db.execute(`UPDATE "TaskCategory" SET "deleted_at" = $1, "is_synced" = 0 WHERE "category_id" = $2`, [now, catId]);
+      await db.execute(`UPDATE "TaskCategory" SET "deleted_at" = $1, "updated_at" = $1, "is_synced" = 0 WHERE "category_id" = $2`, [now, catId]);
       await db.execute(
-        `UPDATE "Category" SET "deleted_at" = $1, "is_synced" = 0 WHERE "id" = $2`,
+        `UPDATE "Category" SET "deleted_at" = $1, "updated_at" = $1, "is_synced" = 0 WHERE "id" = $2`,
         [now, catId],
       );
     }
@@ -109,7 +125,10 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
 
   const handleAddTask = async () => {
     if (!newTaskForm.title.trim()) return;
-    await addTask(newTaskForm, selectedTags);
+    await addTask(
+      { ...newTaskForm, n_pomodoros: toPomodoros(newTaskForm.n_pomodoros) },
+      selectedTags,
+    );
     setNewTaskForm({ title: '', description: '', n_pomodoros: 1 })
     setSelectedTags([])
     setOpenNewTask(false)
@@ -130,7 +149,14 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
 
   const handleModifyTask = async () => {
     if (!modifyTaskForm.title.trim() || !editingTaskId) return;
-    await updateTask(editingTaskId, modifyTaskForm, modifyTaskTags);
+    const n_pomodoros = toPomodoros(modifyTaskForm.n_pomodoros);
+    const completed = Math.floor(modifyTaskForm.completed_pomodoros ?? 0);
+    await updateTask(editingTaskId, {
+      title: modifyTaskForm.title,
+      description: modifyTaskForm.description,
+      n_pomodoros,
+      completed_pomodoros: Math.max(0, Math.min(completed, n_pomodoros)),
+    }, modifyTaskTags);
     setOpenModifyTaskForm(false);
     setEditingTaskId(null);
   }
@@ -255,11 +281,11 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                     id="pomodoros"
                     type="number"
                     min="1"
-                    value={newTaskForm.n_pomodoros}
+                    value={newTaskForm.n_pomodoros ?? ''}
                     onChange={(e) =>
                       setNewTaskForm({
                         ...newTaskForm,
-                        n_pomodoros: Math.max(1, parseInt(e.target.value) || 1),
+                        n_pomodoros: inputNumber(e.target),
                       })
                     }
                   />
@@ -402,11 +428,11 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                 id="modify-pomodoros"
                 type="number"
                 min="1"
-                value={modifyTaskForm.n_pomodoros}
+                value={modifyTaskForm.n_pomodoros ?? ''}
                 onChange={(e) =>
                   setModifyTaskForm({
                     ...modifyTaskForm,
-                    n_pomodoros: Math.max(1, parseInt(e.target.value) || 1),
+                    n_pomodoros: inputNumber(e.target),
                   })
                 }
               />
@@ -417,12 +443,12 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                 id="modify-completed-pomodoros"
                 type="number"
                 min="0"
-                max={modifyTaskForm.n_pomodoros}
-                value={modifyTaskForm.completed_pomodoros}
+                max={toPomodoros(modifyTaskForm.n_pomodoros)}
+                value={modifyTaskForm.completed_pomodoros ?? ''}
                 onChange={(e) =>
                   setModifyTaskForm({
                     ...modifyTaskForm,
-                    completed_pomodoros: Math.max(0, Math.min(parseInt(e.target.value) || 0, Math.max(1, modifyTaskForm.n_pomodoros))),
+                    completed_pomodoros: inputNumber(e.target),
                   })
                 }
               />
