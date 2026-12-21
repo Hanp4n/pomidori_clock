@@ -28,7 +28,7 @@ const Dashboard = () => {
             <TasksPanel selectedTaskId={selectedTaskId} selectTask={(id) => pomodoroRef.current?.selectTask(id)} />
           </div>
         </div>
-        <MetricsStrip running={running} mode={mode} remaining={remaining} />
+        <MetricsStrip mode={mode} remaining={remaining} />
       </main>
     </div>
   )
