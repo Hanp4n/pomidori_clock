@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useCallback, forwardRef, useImperativeHand
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { IconPlayerPlay, IconPlayerPause, IconPlayerSkipForward, IconBulb, IconApple, IconBed } from '@tabler/icons-react'
+import { IconPlayerPlay, IconPlayerPause, IconPlayerSkipForward, IconRefresh, IconBulb, IconApple, IconBed } from '@tabler/icons-react'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
 import { Command } from '@tauri-apps/plugin-shell'
 import { useAuth } from '@/context/auth/AuthHook'
@@ -326,6 +326,23 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     }
   }
 
+  const handleRestart = () => {
+    if (!config) return
+    const full = config[mode] * 60
+    const now = Date.now()
+    // Keep the partial run before resetting so restarts don't erase focus time.
+    if (sessionStartRef.current) {
+      logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', sessionStartRef.current)
+      sessionStartRef.current = null
+    }
+    sessionStartRef.current = new Date(now).toISOString()
+    setTotalSeconds(full)
+    setRemaining(full)
+    setEndAt(now + full * 1000)
+    writeTimerSnapshot(localUserId, { mode, remaining: full, running: true, taskId: activeSelectedTaskId })
+    saveTimerState({ mode, remaining: full, running: true, taskId: activeSelectedTaskId })
+  }
+
   const handleSkip = () => {
     if (intervalRef.current) clearInterval(intervalRef.current)
     finishSession()
@@ -470,6 +487,12 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
 
       {/* Controls */}
       <div className="flex items-center justify-center gap-2">
+        {running && (
+          <Button variant="outline" onClick={handleRestart} className="rounded-xl" title="Restart this session from the beginning">
+            <IconRefresh data-icon="inline-start" />
+            Restart
+          </Button>
+        )}
         <Button
           onClick={handleToggle}
           size="lg"
