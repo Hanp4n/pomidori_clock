@@ -157,9 +157,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF#refs/tags/}"
-          files=$(find artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.msi" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.apk" -o -name "uninstall*.sh" \) | tr '\n' ' ')
+          mapfile -t files < <(find artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.msi" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.apk" -o -name "uninstall*.sh" \))
           gh release create "$tag" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Pomidori Clock $tag" \
             --generate-notes \
-            $files
+            "${files[@]}"
