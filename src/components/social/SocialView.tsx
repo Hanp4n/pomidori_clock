@@ -1,6 +1,7 @@
 import { useAuth } from '@/context/auth/AuthHook'
 import { useSocial } from '@/context/social/SocialHook'
 import FriendsCard from './FriendsCard'
+import CoStudyRoomCard from './CoStudyRoomCard'
 import RequestsSection from './RequestsSection'
 
 const SocialView = () => {
@@ -24,7 +25,10 @@ const SocialView = () => {
       )}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
         <FriendsCard />
-        <RequestsSection />
+        <div className="flex flex-col gap-4">
+          <CoStudyRoomCard />
+          <RequestsSection />
+        </div>
       </div>
     </section>
   )

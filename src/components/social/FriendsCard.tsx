@@ -7,6 +7,7 @@ import { useSocial } from '@/context/social/SocialHook'
 import { isFriendActive, modeLabel } from '@/context/social/social-status'
 import type { FriendView } from '@/context/social/SocialContext'
 import AddFriendDialog from './AddFriendDialog'
+import NewCoStudyDialog from './NewCoStudyDialog'
 
 const FriendRow = ({ friend }: { friend: FriendView }) => {
   const { removeFriend } = useSocial()
@@ -84,7 +85,10 @@ const FriendsCard = () => {
           <h2 className="text-sm font-semibold text-foreground">Friends</h2>
           <span className="text-xs tabular-nums text-muted-foreground">{friends.length}</span>
         </div>
-        <AddFriendDialog />
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <NewCoStudyDialog />
+          <AddFriendDialog />
+        </div>
       </div>
 
       {sortedFriends.length === 0 ? (

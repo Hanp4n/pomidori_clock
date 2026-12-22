@@ -154,6 +154,22 @@ export type RemoteFriendActiveTask = {
   user_id: string;
   title: string;
 };
+export type RemoteCoStudySession = {
+  id: string;
+  created_by: string;
+  focus_time: number;
+  short_break_time: number;
+  long_break_time: number;
+  long_break_count: number;
+  invited_ids: string[];
+  participant_ids: string[];
+  mode: 'focus_time' | 'short_break_time' | 'long_break_time';
+  running: boolean;
+  remaining: number;
+  saved_at: string;
+  created_at: string;
+  updated_at: string;
+};
 export type RemoteTimerState = {
   id: string;
   user_id: string;

@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '@/db/supabase'
 import { useAuth } from '@/context/auth/AuthHook'
 import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
 import { toast } from '@/hooks/use-toast'
 import { sendNativeNotification } from '@/lib/notifications'
-import { SocialContext, type FriendView, type SocialRequestView } from './SocialContext'
+import { SocialContext, type CoStudySessionView, type CoStudyTimes, type FriendView, type SocialRequestView } from './SocialContext'
 import {
+  acceptCoStudyInvite,
   acceptFriendRequest,
+  createCoStudySession,
+  declineCoStudyInvite,
   deleteAllRequests,
   deleteFriend,
   deleteRequest,
   fetchSocial,
   findUserByUsername,
+  leaveCoStudySession,
   lookupUsername,
   sendFriendRequest as insertFriendRequest,
 } from './social-api'
@@ -21,6 +25,8 @@ const notify = (title: string, description: string) => {
   if (!document.hasFocus()) sendNativeNotification(`${title} — ${description}`)
 }
 
+const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
 export function SocialProvider({ children }: { children: React.ReactNode }) {
   const { user, status } = useAuth()
   const isOnline = useIsOnline()
@@ -28,26 +34,45 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const enabled = !!me && isOnline && status === 'authenticated'
 
   const [friends, setFriends] = useState<FriendView[]>([])
-  const [requests, setRequests] = useState<SocialRequestView[]>([])
+  const [friendRequests, setFriendRequests] = useState<SocialRequestView[]>([])
+  const [sessions, setSessions] = useState<CoStudySessionView[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const friendsRef = useRef<FriendView[]>([])
-  const requestsRef = useRef<SocialRequestView[]>([])
   // Set right before our own unfriend so the DELETE echo doesn't notify us.
   const lastRemovedRef = useRef<{ friendId: string; at: number } | null>(null)
   useEffect(() => { friendsRef.current = friends }, [friends])
-  useEffect(() => { requestsRef.current = requests }, [requests])
+
+  // Friend requests and co-study invites share one list in the UI.
+  const requests = useMemo<SocialRequestView[]>(() => {
+    const invites = sessions
+      .filter(session => me && session.invited_ids.includes(me) && session.participant_ids.length > 0)
+      .map(session => ({
+        id: session.id,
+        senderId: session.created_by,
+        senderName: session.creatorName,
+        type: 'co_study' as const,
+        createdAt: session.created_at,
+      }))
+    return [...friendRequests, ...invites].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }, [friendRequests, sessions, me])
+
+  const coStudySession = useMemo(
+    () => (me ? sessions.find(session => session.participant_ids.includes(me)) ?? null : null),
+    [sessions, me],
+  )
 
   const refresh = useCallback(async () => {
     if (!enabled || !me) return
     try {
       const data = await fetchSocial(me)
       setFriends(data.friends)
-      setRequests(data.requests)
+      setFriendRequests(data.requests)
+      setSessions(data.sessions)
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
     } finally {
       setReady(true)
     }
@@ -88,6 +113,19 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
         const row = (payload.eventType === 'DELETE' ? payload.old : payload.new) as { user_id?: string }
         if (row.user_id && friendsRef.current.some(friend => friend.id === row.user_id)) void refresh()
       })
+      .on('postgres_changes', { event: '*', schema: 'pomidori_clock', table: 'CoStudySession' }, payload => {
+        // RLS already limits delivered rows to rooms I can see. Toasts only on
+        // creation: invites are only sent when the room is created.
+        if (payload.eventType === 'INSERT') {
+          const row = payload.new as CoStudySessionView
+          if (me && row.created_by !== me && row.invited_ids.includes(me)) {
+            void lookupUsername(row.created_by)
+              .catch(() => 'Someone')
+              .then(name => notify('Co-study invite', `${name} invited you to a co-study session.`))
+          }
+        }
+        void refresh()
+      })
       .subscribe()
 
     return () => { void supabase.removeChannel(channel) }
@@ -105,22 +143,34 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
 
   const acceptRequest = useCallback(async (id: string) => {
     if (!me) return
-    const request = requestsRef.current.find(item => item.id === id)
+    const request = requests.find(item => item.id === id)
     if (!request) return
-    await acceptFriendRequest(me, id, request.senderId)
+    if (request.type === 'co_study') {
+      await acceptCoStudyInvite(id)
+    } else {
+      await acceptFriendRequest(me, id, request.senderId)
+    }
     void refresh()
-  }, [me, refresh])
+  }, [me, requests, refresh])
 
   const declineRequest = useCallback(async (id: string) => {
-    await deleteRequest(id)
+    if (!me) return
+    const request = requests.find(item => item.id === id)
+    if (request?.type === 'co_study') {
+      await declineCoStudyInvite(id)
+    } else {
+      await deleteRequest(id)
+    }
     void refresh()
-  }, [refresh])
+  }, [me, requests, refresh])
 
   const declineAllRequests = useCallback(async () => {
     if (!me) return
     await deleteAllRequests(me)
+    const invites = sessions.filter(session => session.invited_ids.includes(me))
+    for (const session of invites) await declineCoStudyInvite(session.id)
     void refresh()
-  }, [me, refresh])
+  }, [me, sessions, refresh])
 
   const removeFriend = useCallback(async (friendId: string) => {
     if (!me) return
@@ -128,6 +178,19 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     await deleteFriend(me, friendId)
     void refresh()
   }, [me, refresh])
+
+  const startCoStudy = useCallback(async (friendIds: string[], times: CoStudyTimes) => {
+    if (!me) throw new Error('Sign in first.')
+    await createCoStudySession(me, friendIds, times)
+    toast({ title: 'Co-study started', description: 'Requests sent. The shared timer is running.' })
+    void refresh()
+  }, [me, refresh])
+
+  const leaveCoStudy = useCallback(async () => {
+    if (!me || !coStudySession) return
+    await leaveCoStudySession(coStudySession.id)
+    void refresh()
+  }, [me, coStudySession, refresh])
 
   return (
     <SocialContext.Provider value={{
@@ -141,6 +204,9 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
       declineRequest,
       declineAllRequests,
       removeFriend,
+      coStudySession: enabled ? coStudySession : null,
+      startCoStudy,
+      leaveCoStudy,
     }}>
       {children}
     </SocialContext.Provider>

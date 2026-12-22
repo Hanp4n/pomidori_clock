@@ -1,6 +1,6 @@
 import { supabase } from '@/db/supabase'
 import type { RemoteRequest } from '@/db/schema.postgres'
-import type { FriendView, SocialRequestView } from './SocialContext'
+import type { CoStudySessionView, CoStudyTimes, FriendView, SocialRequestView } from './SocialContext'
 import type { FriendTimer } from './social-status'
 
 const db = () => supabase.schema('pomidori_clock')
@@ -14,18 +14,36 @@ async function usernamesById(ids: string[]): Promise<Map<string, string>> {
   return new Map(((data ?? []) as DirectoryRow[]).map(row => [row.id, row.username]))
 }
 
-/** Friends with their live timer status, plus pending incoming requests. */
-export async function fetchSocial(me: string): Promise<{ friends: FriendView[]; requests: SocialRequestView[] }> {
-  const [{ data: edges, error: edgesError }, { data: requestRows, error: requestsError }] = await Promise.all([
+/** Friends with live timer status, pending incoming requests, and my co-study rooms. */
+export async function fetchSocial(me: string): Promise<{
+  friends: FriendView[]
+  requests: SocialRequestView[]
+  sessions: CoStudySessionView[]
+}> {
+  const [
+    { data: edges, error: edgesError },
+    { data: requestRows, error: requestsError },
+    { data: sessionRows, error: sessionsError },
+  ] = await Promise.all([
     db().from('Friend').select('friend_id').eq('user_id', me),
     db().from('Request').select('id, sender_id, type, created_at').eq('receiver_id', me).order('created_at', { ascending: false }),
+    // RLS already limits this to rooms I created, joined or was invited to.
+    db().from('CoStudySession').select('*'),
   ])
   if (edgesError) throw new Error(`Could not load friends: ${edgesError.message}`)
   if (requestsError) throw new Error(`Could not load requests: ${requestsError.message}`)
+  if (sessionsError) throw new Error(`Could not load co-study sessions: ${sessionsError.message}`)
 
   const friendIds: string[] = ((edges ?? []) as { friend_id: string }[]).map(edge => edge.friend_id)
   const requests = (requestRows ?? []) as Pick<RemoteRequest, 'id' | 'sender_id' | 'type' | 'created_at'>[]
-  const names = await usernamesById([...new Set([...friendIds, ...requests.map(request => request.sender_id)])])
+  const sessions = (sessionRows ?? []) as CoStudySessionView[]
+  const names = await usernamesById([
+    ...new Set([
+      ...friendIds,
+      ...requests.map(request => request.sender_id),
+      ...sessions.map(session => session.created_by),
+    ]),
+  ])
 
   const timers = new Map<string, FriendTimer>()
   const taskTitles = new Map<string, string>()
@@ -64,6 +82,7 @@ export async function fetchSocial(me: string): Promise<{ friends: FriendView[]; 
       type: request.type,
       createdAt: request.created_at,
     })),
+    sessions: sessions.map(session => ({ ...session, creatorName: names.get(session.created_by) ?? 'Unknown' })),
   }
 }
 
@@ -123,5 +142,46 @@ export async function deleteFriend(me: string, friendId: string): Promise<void> 
     .from('Friend')
     .delete()
     .or(`and(user_id.eq.${me},friend_id.eq.${friendId}),and(user_id.eq.${friendId},friend_id.eq.${me})`)
+  if (error) throw new Error(error.message)
+}
+
+// ---------------------------------------------------------------------------
+// Co-study sessions
+// ---------------------------------------------------------------------------
+
+export async function createCoStudySession(me: string, invitedIds: string[], times: CoStudyTimes): Promise<void> {
+  const now = new Date().toISOString()
+  const { error } = await db().from('CoStudySession').insert({
+    id: crypto.randomUUID(),
+    created_by: me,
+    ...times,
+    invited_ids: invitedIds,
+    participant_ids: [me],
+    // The room is live the moment the requests go out; late joiners catch up
+    // from saved_at with wall-clock math.
+    mode: 'focus_time',
+    running: true,
+    remaining: times.focus_time,
+    saved_at: now,
+    created_at: now,
+    updated_at: now,
+  })
+  if (error) throw new Error(error.message)
+}
+
+// Membership transitions run server-side: a direct UPDATE would make the
+// caller invisible in the new row and fail the SELECT policy's new-row check.
+export async function acceptCoStudyInvite(sessionId: string): Promise<void> {
+  const { error } = await db().rpc('accept_co_study', { p_session_id: sessionId })
+  if (error) throw new Error(error.message)
+}
+
+export async function declineCoStudyInvite(sessionId: string): Promise<void> {
+  const { error } = await db().rpc('decline_co_study', { p_session_id: sessionId })
+  if (error) throw new Error(error.message)
+}
+
+export async function leaveCoStudySession(sessionId: string): Promise<void> {
+  const { error } = await db().rpc('leave_co_study', { p_session_id: sessionId })
   if (error) throw new Error(error.message)
 }

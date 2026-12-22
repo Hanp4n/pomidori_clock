@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import type { RemoteCoStudySession } from '@/db/schema.postgres'
 import type { FriendTimer } from './social-status'
 
 export type FriendView = {
@@ -16,6 +17,15 @@ export type SocialRequestView = {
   createdAt: string
 }
 
+export type CoStudySessionView = RemoteCoStudySession & { creatorName: string }
+
+export type CoStudyTimes = {
+  focus_time: number
+  short_break_time: number
+  long_break_time: number
+  long_break_count: number
+}
+
 export interface SocialContextValue {
   friends: FriendView[]
   requests: SocialRequestView[]
@@ -27,6 +37,10 @@ export interface SocialContextValue {
   declineRequest: (id: string) => Promise<void>
   declineAllRequests: () => Promise<void>
   removeFriend: (friendId: string) => Promise<void>
+  /** The co-study room this user is currently inside, if any. */
+  coStudySession: CoStudySessionView | null
+  startCoStudy: (friendIds: string[], times: CoStudyTimes) => Promise<void>
+  leaveCoStudy: () => Promise<void>
 }
 
 export const SocialContext = createContext<SocialContextValue | null>(null)
