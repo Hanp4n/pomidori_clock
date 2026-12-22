@@ -1,12 +1,13 @@
-import { Bell, BookOpen, ChartNoAxesColumn, Cloud, LogOut, Power, Settings, Smartphone, Users } from 'lucide-react'
+import { BookOpen, ChartNoAxesColumn, Cloud, LogOut, Power, Settings, Smartphone, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import NotificationsBell from '@/components/notifications/NotificationsBell'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/auth/AuthHook'
 import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
 import PomodoroSettingsForm from './PomodoroSettingsForm'
 
-export type AppSection = 'pomodoro' | 'metrics'
+export type AppSection = 'pomodoro' | 'metrics' | 'social'
 
 interface AppNavbarProps {
   running?: boolean
@@ -107,7 +108,12 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
                 <ChartNoAxesColumn className="size-4" />
                 Metrics
               </button>
-              <button type="button" disabled title="Social coming later" className={navTabClass}>
+              <button
+                type="button"
+                aria-current={active === 'social' ? 'page' : undefined}
+                onClick={() => onNavigate?.('social')}
+                className={`${navTabClass} ${active === 'social' ? 'bg-slate-900 text-white hover:bg-slate-800' : ''}`}
+              >
                 <Users className="size-4" />
                 Social
               </button>
@@ -139,9 +145,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
               {isOnline ? 'Online' : 'Offline'}
             </span>
             }
-            <Button variant="ghost" size="icon" disabled title="Notifications coming later">
-              <Bell />
-            </Button>
+            <NotificationsBell />
             <Popover onOpenChange={open => { if (open && running && pauseTimer) pauseTimer() }}>
               <PopoverTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Configuration">
@@ -178,7 +182,12 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
             <ChartNoAxesColumn className="size-5" />
             Metrics
           </button>
-          <button type="button" disabled title="Social coming later" className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40">
+          <button
+            type="button"
+            aria-current={active === 'social' ? 'page' : undefined}
+            onClick={() => onNavigate?.('social')}
+            className={`flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active === 'social' ? 'text-foreground' : 'text-muted-foreground'}`}
+          >
             <Users className="size-5" />
             Social
           </button>

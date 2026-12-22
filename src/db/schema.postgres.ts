@@ -142,6 +142,18 @@ export type NewRemoteFriend = {
   user_id: string;
   friend_id: string;
 };
+// Phase 0 views: UserDirectory omits email on purpose; FriendActiveTask only
+// exposes the title of a friend's currently active task.
+export type RemoteUserDirectory = {
+  id: string;
+  username: string;
+  created_at: string;
+};
+export type RemoteFriendActiveTask = {
+  id: string;
+  user_id: string;
+  title: string;
+};
 export type RemoteTimerState = {
   id: string;
   user_id: string;

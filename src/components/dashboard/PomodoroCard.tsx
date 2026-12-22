@@ -3,9 +3,8 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { IconPlayerPlay, IconPlayerPause, IconPlayerSkipForward, IconRefresh, IconBulb, IconApple, IconBed } from '@tabler/icons-react'
-import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
-import { Command } from '@tauri-apps/plugin-shell'
 import { useAuth } from '@/context/auth/AuthHook'
+import { sendNativeNotification } from '@/lib/notifications'
 import { useDb } from '@/context/db/DbHook'
 import { notifyLocalChange } from '@/context/sync/sync-bus'
 import { useSync } from '@/context/sync/SyncHook'
@@ -32,39 +31,6 @@ const MODE_ICONS: Record<TimerMode, typeof IconBulb> = {
   short_break_time: IconApple,
   long_break_time: IconBed,
 }
-
-const sendNativeNotification = async (body: string) => {
-  try {
-    let granted = await isPermissionGranted()
-    if (!granted) {
-      const perm = await requestPermission()
-      granted = perm === 'granted'
-    }
-    if (!granted) return
-    // Shell out to notify-send (reliable on Linux; the Tauri notification plugin silently fails here).
-    const isTauri = !!(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
-    if (isTauri) {
-      try {
-        await Command.create('notify-send', ['-a', 'Pomidori Clock', 'Pomidori Clock 🍅', body]).execute()
-      } catch {
-        // notify-send is Linux-only; fall back to the Tauri notification plugin on other OSes.
-        try {
-          sendNotification({ title: 'Pomidori Clock 🍅', body })
-        } catch { /* no notification channel available */ }
-      }
-    } else {
-      sendNotification({ title: 'Pomidori Clock 🍅', body })
-    }
-  } catch {
-    try {
-      new window.Notification('Pomidori Clock 🍅', { body })
-    } catch { /* ignore */ }
-  }
-}
-
-// Test hook — call `window.testNotify()` from the Tauri WebView DevTools console
-;(window as unknown as Record<string, unknown>).testNotify = () =>
-  sendNativeNotification('Test notification — if you see this, the plumbing works')
 
 interface PomodoroCardProps {
   running: boolean

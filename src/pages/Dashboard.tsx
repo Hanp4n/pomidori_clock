@@ -4,6 +4,7 @@ import PomodoroCard, { type PomodoroCardHandle } from '@/components/dashboard/Po
 import TasksPanel from '@/components/dashboard/TasksPanel'
 import MetricsStrip from '@/components/dashboard/MetricsStrip'
 import MetricsView from '@/components/metrics/MetricsView'
+import SocialView from '@/components/social/SocialView'
 import type { AppSection } from '@/components/dashboard/AppNavbar'
 import type { TimerMode } from '@/components/dashboard/timer-snapshot'
 
@@ -43,6 +44,10 @@ const Dashboard = () => {
 
         <div className={section === 'metrics' ? 'contents' : 'hidden'}>
           <MetricsView />
+        </div>
+
+        <div className={section === 'social' ? 'contents' : 'hidden'}>
+          <SocialView />
         </div>
       </main>
     </div>
