@@ -1,31 +1,37 @@
 # Pomidori Clock
 
-An offline-first Pomodoro task tracker built with **Tauri v2**, **React 19**, **TypeScript**, and **Vite**, targeting **desktop** (Windows, macOS, Linux) and **Android**. Tasks and settings are stored locally in SQLite and synced to **Supabase (Postgres)** whenever the device is online.
+An offline-first Pomodoro task tracker with focus metrics and co-study rooms, built with **Tauri v2**, **React 19**, **TypeScript**, and **Vite**, targeting **desktop** (Windows, macOS, Linux) and **Android**. Tasks, categories, settings, focus sessions and timer state are stored in local SQLite and synced to **Supabase (Postgres)** whenever the device is online.
 
 ## Features
 
-- **Pomodoro timer** — focus / short break / long break cycles with configurable durations, auto-start options, and native OS notifications when a phase ends (`src/components/dashboard/PomodoroCard.tsx`).
-- **Task management** — create, edit, complete, and soft-delete tasks with estimated pomodoro counts and category tags (`src/context/task/`, `src/components/dashboard/TasksPanel.tsx`).
-- **Timer configuration** — per-user focus/break durations, long-break interval, auto-start and sound toggles (`src/context/pomodoro-config/`, `src/components/dashboard/PomodoroSettingsForm.tsx`).
-- **Session metrics** — estimates remaining work time and projected finish time from unfinished tasks and the current config (`src/components/dashboard/MetricsStrip.tsx`).
-- **Cross-device timer state** — the running timer (mode, remaining time, active task) persists locally and syncs through a `TimerState` table, so switching devices picks up where you left off (`src/components/dashboard/timer-snapshot.ts`).
-- **Offline-first storage** — every syncable table is mirrored in a local SQLite database (`pomidori_clock_local.db`) via `@tauri-apps/plugin-sql`.
+- **Pomodoro timer** — focus / short break / long break cycles with configurable durations, auto-start options, restart/skip controls, a finish sound, and native OS notifications when a phase ends (`src/components/dashboard/PomodoroCard.tsx`).
+- **Task management** — create, edit, complete, and soft-delete tasks with estimated/completed pomodoro counts and category tags; filter by tag and clear completed tasks (`src/context/task/`, `src/components/dashboard/TasksPanel.tsx`).
+- **Timer configuration** — per-user focus/break durations, long-break interval, auto-start toggles, sound, and restart-on-task-switch (`src/context/pomodoro-config/`, `src/components/dashboard/PomodoroSettingsForm.tsx`).
+- **Workload estimate** — sessions left, projected finishing hour and total length from unfinished tasks and the current config (`src/components/dashboard/MetricsStrip.tsx`).
+- **Focus metrics** — weekly/monthly history of focus sessions stacked by category, in minutes or hours, with optional interrupted-session and idle-day toggles, plus a PDF report export (`src/components/metrics/`).
+- **Cross-device timer state** — the running timer (mode, remaining time, active task) persists in `localStorage` and syncs through the `TimerState` table, so another device resumes from the same snapshot (`src/components/dashboard/timer-snapshot.ts`).
+- **Offline-first storage** — the syncable tables are mirrored in a local SQLite database (`pomidori_clock_local.db`) via `@tauri-apps/plugin-sql`.
 - **Bi-directional sync** with Supabase:
-  - Pulls on a 5-minute interval, on connectivity regain, and in real time via `postgres_changes` subscriptions.
-  - Pushes local changes (debounced) when writes are signaled through a local change bus (`src/context/sync/`).
-- **Auth** — Supabase Auth (email + password), guest mode, and offline sign-in with previously saved accounts. Sessions persist in the **OS keychain** via `tauri-plugin-keyring`, with a reconnect dialog when tokens expire (`src/context/auth/`).
-- **Connectivity detection** — `@silvermine/tauri-plugin-connectivity` keeps the app usable offline and triggers auto-sync when the connection returns (`src/context/connectivity/`).
+  - Pulls on a 5-minute interval and in real time via `postgres_changes` subscriptions.
+  - Pushes local changes (2-second debounce) when writes are signaled through a local change bus, and runs a full pull + push when connectivity returns (`src/context/sync/`).
+- **Auth** — Supabase Auth (email + password), guest mode, and offline sign-in with accounts already stored on the device. On desktop, sessions persist in the **OS keychain** via `tauri-plugin-keyring`; on Android the Supabase session is used. A reconnect dialog appears when tokens expire (`src/context/auth/`).
+- **Connectivity detection** — `@silvermine/tauri-plugin-connectivity`, polled every 5 seconds and refreshed on browser online/offline events, keeps the app usable offline and triggers a sync when the connection returns (`src/context/connectivity/`).
+- **Social & co-study** — friends with live timer/task status, friend requests, a notification bell, and co-study rooms where all participants share one clock (`src/context/social/`, `src/components/social/`).
 
 ## Tech stack
 
-| Layer      | Technology |
-| ---------- | ---------- |
-| Shell      | Tauri v2 (Rust) — desktop + Android |
-| UI         | React 19 + TypeScript + Vite, Tailwind CSS v4, shadcn/ui |
-| Local DB   | SQLite via `@tauri-apps/plugin-sql` |
-| Cloud DB   | Supabase (Postgres, `pomidori_clock` schema) |
-| Routing    | `react-router-dom` |
-| Icons      | `lucide-react`, `@tabler/icons-react` |
+| Layer        | Technology |
+| ------------ | ---------- |
+| Shell        | Tauri v2 (Rust) — desktop + Android |
+| UI           | React 19 + TypeScript + Vite, Tailwind CSS v4, shadcn/ui (Radix UI) |
+| Local DB     | SQLite via `@tauri-apps/plugin-sql` |
+| Cloud DB     | Supabase (Postgres, `pomidori_clock` schema, Realtime, Auth) |
+| Routing      | `react-router-dom` (HashRouter) |
+| Charts       | `recharts` |
+| PDF export   | `@react-pdf/renderer` (lazy-loaded) |
+| Dates        | `date-fns` |
+| Icons        | `lucide-react`, `@tabler/icons-react` |
+| Notifications| `@tauri-apps/plugin-notification` + `@tauri-apps/plugin-shell` |
 
 ## Project structure
 
@@ -33,7 +39,10 @@ An offline-first Pomodoro task tracker built with **Tauri v2**, **React 19**, **
 src/
 ├── components/
 │   ├── auth/            # ReconnectDialog
-│   ├── dashboard/       # PomodoroCard, TasksPanel, MetricsStrip, PomodoroSettingsForm, AppNavbar
+│   ├── dashboard/       # PomodoroCard, TasksPanel, MetricsStrip, PomodoroSettingsForm, AppNavbar, timer-snapshot
+│   ├── metrics/         # MetricsView, MetricsReport (PDF), aggregation helpers + tests
+│   ├── notifications/   # NotificationsBell
+│   ├── social/          # friends, requests, co-study room and participant UI
 │   ├── tasks/           # TagSelector
 │   └── ui/              # shadcn/ui primitives
 ├── context/
@@ -41,19 +50,25 @@ src/
 │   ├── connectivity/    # online/offline detection
 │   ├── db/              # local DB provider & hooks
 │   ├── pomodoro-config/ # timer configuration provider & hooks
-│   ├── sync/            # sync bus, mappers, pull/push logic
+│   ├── social/          # friends, requests, co-study rooms
+│   ├── sync/            # sync bus, mappers, diff and pull/push logic
 │   └── task/            # task CRUD provider & hooks
 ├── db/
-│   ├── migrations/sqlite/       # local schema migrations
+│   ├── migrations/sqlite/            # local schema migrations
 │   ├── local-agnostic-operations.ts  # SQL builders per table/operation
-│   ├── schema.sqlite.ts         # local row types
-│   ├── schema.postgres.ts       # remote row types
-│   └── supabase.ts              # Supabase client
-├── lib/
-│   └── platform.ts              # mobile vs desktop detection
+│   ├── schema.sqlite.ts             # local row types
+│   ├── schema.postgres.ts           # remote row types + remote-only tables/views
+│   ├── db.ts                        # Tauri SQLite connection
+│   └── supabase.ts                  # Supabase client
+├── hooks/               # use-toast
+├── lib/                 # platform detection, native notifications, cn()
 └── pages/
-    ├── Dashboard.tsx    # main app screen (timer + tasks + metrics)
+    ├── Dashboard.tsx    # main app screen (pomodoro / metrics / social sections)
     └── auth/            # Login, Register, OfflineLogin
+supabase/
+├── config.toml          # local Supabase CLI configuration
+└── migrations/          # remote schema, RLS and realtime SQL (applied manually)
+scripts/                 # uninstall helpers for the Linux AppImage and macOS DMG
 ```
 
 ### Sync design
@@ -64,15 +79,19 @@ Local rows are keyed by **client-generated UUIDs** (reused on push, no id remapp
 - `updated_at` — last local modification time, used to detect rows changed during a push.
 - `deleted_at` — soft-delete marker so deletions made offline still propagate.
 
-`Friend` and `Request` tables exist only on the remote schema; they require a live connection and are not mirrored locally.
+`SyncCursor` stores the last `updated_at` pulled per table, so a pull only downloads newer rows (paged, 1000 at a time). A push first downloads only the remote versions of the pending ids, then applies a last-write-wins diff; a row is marked synced only if it is unchanged since the uploaded snapshot.
+
+Synced tables: `Task`, `Category`, `TaskCategory`, `PomodoroConfig`, `PomodoroSession`, `TimerState`. `User`, `AppState` and `SyncCursor` are local-only. `Friend`, `Request` and `CoStudySession` (plus the `UserDirectory` and `FriendActiveTask` views) exist only on the remote schema: they require a live connection and are not mirrored locally.
 
 ## Getting started
 
 ### Prerequisites
 
-- Node.js
+- Node.js (CI uses Node 22)
 - Rust toolchain (for Tauri)
 - A Supabase project with the `pomidori_clock` schema
+- For Android builds: Android SDK/NDK and Java 17
+- On Linux, Tauri's GTK/WebKit development packages (see the list in `.github/workflows/build.yml`)
 
 ### Environment variables
 
@@ -83,6 +102,10 @@ VITE_SUPABASE_URL=<your-supabase-project-url>
 VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
 ```
 
+### Supabase setup
+
+Create the `pomidori_clock` schema and apply the SQL files in `supabase/migrations/` in order through the Supabase SQL Editor. They are written to be idempotent and include the RLS policies, views, functions and Realtime publication setup the app expects.
+
 ### Commands
 
 | Command                  | Description                              |
@@ -90,17 +113,20 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
 | `npm run dev`            | Start the Vite dev server                |
 | `npm run build`          | Typecheck (`tsc -b`) + build with Vite   |
 | `npm run lint`           | Run ESLint                               |
-| `npm test`               | Run Vitest tests                         |
-| `npx tauri dev`          | Run the desktop app in dev mode          |
-| `npx tauri build`        | Build the desktop app bundles            |
+| `npm test`               | Run Vitest in watch mode                 |
+| `npx vitest run`         | Run the test suite once                  |
+| `npx vitest run <file>`   | Run a single test file                   |
+| `npm run preview`        | Preview the production build             |
+| `npm run tauri dev`      | Run the desktop app in dev mode          |
+| `npm run tauri build`    | Build the desktop app bundles            |
 | `npm run tauri android init` | Initialize the Android project       |
 | `npm run tauri android dev`  | Run the Android app in dev mode      |
-| `npm run tauri android build` | Build the Android APK               |
+| `npm run tauri android build` | Build the Android APK              |
 
 ## Releases
 
-Pushing a `v*` tag (or running the workflow manually) triggers [.github/workflows/build.yml](.github/workflows/build.yml), which builds NSIS (Windows), DMG (macOS), AppImage/deb/rpm (Linux), and an Android APK, then publishes them to a GitHub Release. Uninstall scripts are bundled with the DMG and AppImage artifacts.
+Pushing a `v*` tag (or running the workflow manually) triggers [.github/workflows/build.yml](.github/workflows/build.yml), which builds NSIS (Windows), DMG (macOS), AppImage/deb/rpm (Linux) and an Android APK, then publishes them to a GitHub Release. Uninstall helper scripts live in `scripts/` (`uninstall-linux.sh` for the AppImage, `uninstall-macos.sh` for the DMG).
 
 ## License
 
-TBD.
+No license has been declared yet.
