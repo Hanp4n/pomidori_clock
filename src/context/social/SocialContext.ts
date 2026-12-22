@@ -17,13 +17,24 @@ export type SocialRequestView = {
   createdAt: string
 }
 
-export type CoStudySessionView = RemoteCoStudySession & { creatorName: string }
+export type CoStudySessionView = RemoteCoStudySession & {
+  creatorName: string
+  /** Usernames aligned with participant_ids by index. */
+  participantNames: string[]
+}
 
 export type CoStudyTimes = {
   focus_time: number
   short_break_time: number
   long_break_time: number
   long_break_count: number
+}
+
+export type CoStudyClockPatch = {
+  mode: RemoteCoStudySession['mode']
+  remaining: number
+  running: boolean
+  focus_streak?: number
 }
 
 export interface SocialContextValue {
@@ -41,6 +52,8 @@ export interface SocialContextValue {
   coStudySession: CoStudySessionView | null
   startCoStudy: (friendIds: string[], times: CoStudyTimes) => Promise<void>
   leaveCoStudy: () => Promise<void>
+  /** Writes the shared clock (any participant may drive it). */
+  updateCoStudyClock: (patch: CoStudyClockPatch) => Promise<void>
 }
 
 export const SocialContext = createContext<SocialContextValue | null>(null)

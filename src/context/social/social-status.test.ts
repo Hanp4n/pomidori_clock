@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFriendActive, isSessionLive, modeLabel } from './social-status'
+import { isFriendActive, isSessionLive, modeLabel, nextRoomPhase } from './social-status'
 
 const NOW = 1_700_000_000_000
 
@@ -34,5 +34,20 @@ describe('isSessionLive', () => {
 
   it('is dead once the last participant leaves', () => {
     expect(isSessionLive({ participant_ids: [] })).toBe(false)
+  })
+})
+
+describe('nextRoomPhase', () => {
+  it('goes focus -> short break and counts the streak', () => {
+    expect(nextRoomPhase({ mode: 'focus_time', focusStreak: 0, longBreakCount: 4 })).toEqual({ mode: 'short_break_time', focusStreak: 1 })
+  })
+
+  it('goes focus -> long break on the Nth focus and resets the streak', () => {
+    expect(nextRoomPhase({ mode: 'focus_time', focusStreak: 3, longBreakCount: 4 })).toEqual({ mode: 'long_break_time', focusStreak: 0 })
+  })
+
+  it('goes break -> focus without touching the streak', () => {
+    expect(nextRoomPhase({ mode: 'short_break_time', focusStreak: 2, longBreakCount: 4 })).toEqual({ mode: 'focus_time', focusStreak: 2 })
+    expect(nextRoomPhase({ mode: 'long_break_time', focusStreak: 0, longBreakCount: 4 })).toEqual({ mode: 'focus_time', focusStreak: 0 })
   })
 })

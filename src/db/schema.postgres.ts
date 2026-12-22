@@ -166,6 +166,7 @@ export type RemoteCoStudySession = {
   mode: 'focus_time' | 'short_break_time' | 'long_break_time';
   running: boolean;
   remaining: number;
+  focus_streak: number;
   saved_at: string;
   created_at: string;
   updated_at: string;

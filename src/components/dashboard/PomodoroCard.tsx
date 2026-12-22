@@ -10,6 +10,10 @@ import { notifyLocalChange } from '@/context/sync/sync-bus'
 import { useSync } from '@/context/sync/SyncHook'
 import { useTasks } from '@/context/task/TaskHook'
 import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
+import { useSocial } from '@/context/social/SocialHook'
+import { nextRoomPhase } from '@/context/social/social-status'
+import type { CoStudySessionView } from '@/context/social/SocialContext'
+import ParticipantsStrip from '@/components/social/ParticipantsStrip'
 import type { LocalPomodoroConfig, LocalTask } from '@/db/schema.sqlite'
 import { readTimerSnapshot, restoredRemaining, writeTimerSnapshot, type TimerMode, type TimerSnapshot } from './timer-snapshot'
 import finishedSound from '@/assets/audio/finished_pomodoro2.mp3'
@@ -53,6 +57,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   const { tasks, filteredTasks, incrementTaskPomodoros } = useTasks()
   const db = useDb()
   const { config } = usePomodoroConfig()
+  const { coStudySession, updateCoStudyClock } = useSocial()
   const { remoteChanges, setRemoteChanges, notifyRemoteChange } = useSync()
 
   const [totalSeconds, setTotalSeconds] = useState(DEFAULT_TIMES.focus_time)
@@ -72,17 +77,23 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
 
   // Applies a timer snapshot to the clock — used both for restoring an
   // interrupted session on startup and for applying another device's
-  // transition (start/pause/skip) pulled in by the sync pipeline.
-  const applyRestoredSnapshot = useCallback((saved: TimerSnapshot) => {
-    if (!config) return
+  // transition (start/pause/skip) pulled in by the sync pipeline. When a
+  // co-study room is passed, the room's durations replace the personal config
+  // and the personal resume snapshot is left untouched.
+  const applyRestoredSnapshot = useCallback((saved: TimerSnapshot, room: CoStudySessionView | null = null) => {
+    if (!config && !room) return
+    const duration = room
+      ? { focus_time: room.focus_time, short_break_time: room.short_break_time, long_break_time: room.long_break_time }[saved.mode]
+      : config ? config[saved.mode] * 60 : DEFAULT_TIMES[saved.mode]
     const remainingNow = restoredRemaining(saved)
     setEndAt(saved.running
       ? new Date(saved.savedAt).getTime() + saved.remaining * 1000
       : null)
     setMode(saved.mode)
-    setTotalSeconds(config[saved.mode] * 60)
+    setTotalSeconds(duration)
     setRemaining(remainingNow)
-    setSelectedTaskId(saved.taskId)
+    // The shared clock has no task of its own: each participant keeps theirs.
+    if (!room) setSelectedTaskId(saved.taskId)
     if (saved.running) {
       sessionStartRef.current = new Date(saved.savedAt).toISOString()
       setRunning(true)
@@ -92,14 +103,15 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       sessionStartRef.current = null
       setRunning(false)
     }
-    // keep the localStorage mirror in step so a restart resumes from synced state
-    writeTimerSnapshot(localUserId, { mode: saved.mode, remaining: remainingNow, running: saved.running, taskId: saved.taskId })
+    // Keep the localStorage mirror in step so a restart resumes from synced
+    // state — but never mirror the shared clock into the personal one.
+    if (!room) writeTimerSnapshot(localUserId, { mode: saved.mode, remaining: remainingNow, running: saved.running, taskId: saved.taskId })
   }, [config, localUserId, setRunning, setMode, setRemaining, setSelectedTaskId])
 
   // Mirrors each snapshot into the synced TimerState row (id = userId:
   // exactly one per user). The push debounce + realtime channel take it
   // from there; countdowns are derived locally from saved_at on each device.
-  const saveTimerState = useCallback((snap: Omit<TimerSnapshot, 'savedAt'>) => {
+  const savePersonalTimerState = useCallback((snap: Omit<TimerSnapshot, 'savedAt'>) => {
     if (!db || !localUserId) return
     const nowIso = new Date().toISOString()
     db.execute(
@@ -111,12 +123,33 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     ).then(() => notifyLocalChange('TimerState')).catch(console.error)
   }, [db, localUserId])
 
+  // Single write point: the shared room while in one, the personal TimerState
+  // otherwise. The personal row is deliberately NOT written while in a room,
+  // so the paused personal timer survives the visit.
+  const persistTimer = useCallback((snap: Omit<TimerSnapshot, 'savedAt'> & { focusStreak?: number }) => {
+    if (coStudySession) {
+      updateCoStudyClock({
+        mode: snap.mode,
+        remaining: snap.remaining,
+        running: snap.running,
+        ...(snap.focusStreak !== undefined ? { focus_streak: snap.focusStreak } : {}),
+      }).catch(console.error)
+      return
+    }
+    writeTimerSnapshot(localUserId, snap)
+    savePersonalTimerState(snap)
+  }, [coStudySession, updateCoStudyClock, localUserId, savePersonalTimerState])
+
   // Config changes (saved here or synced from another device) reset the displayed
   // clock to the *current mode's* duration — never hardcode focus_time, and never
   // clobber a session in progress.
   useEffect(() => {
     if (!config || config === lastAppliedConfig.current) return
     lastAppliedConfig.current = config
+
+    // While in a co-study room the shared clock owns the display; the personal
+    // timer is restored when the room is left.
+    if (coStudySession) return
 
     // Once, on first config load: resume a timer interrupted by reload/close.
     // The snapshot's wall-clock timestamp covers time the app was shut.
@@ -136,7 +169,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       setTotalSeconds(config[modeRef.current] * 60)
       setRemaining(config[modeRef.current] * 60)
     }
-  }, [config, running, localUserId, setRunning, setRemaining, applyRestoredSnapshot])
+  }, [config, running, localUserId, setRunning, setRemaining, applyRestoredSnapshot, coStudySession])
 
   // Focus sessions completed since the last long break — read once at startup,
   // then kept in memory so finishing/skipping never waits on a DB round trip.
@@ -160,6 +193,8 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   useEffect(() => {
     const rc = remoteChanges.find(c => c.table === 'TimerState') ?? null
     if (!rc || rc.remoteSynced || !db || !config || !localUserId) return
+    // A room owns the clock; its own subscription applies changes instead.
+    if (coStudySession) return
 
     const applyRemoteTimer = async () => {
       setRemoteChanges(notifyRemoteChange('TimerState', true))
@@ -185,7 +220,52 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     }
 
     applyRemoteTimer()
-  }, [remoteChanges, db, config, localUserId, notifyRemoteChange, setRemoteChanges, applyRestoredSnapshot])
+  }, [remoteChanges, db, config, localUserId, notifyRemoteChange, setRemoteChanges, applyRestoredSnapshot, coStudySession])
+
+  // The shared clock is the source of truth while in a room: every change it
+  // pushes is applied exactly like a cross-device restore, with room durations.
+  // Keyed on updated_at so an unchanged row never re-applies.
+  const lastRoomKeyRef = useRef('')
+  useEffect(() => {
+    if (!coStudySession) { lastRoomKeyRef.current = ''; return }
+    const key = `${coStudySession.updated_at}|${coStudySession.mode}|${coStudySession.remaining}|${coStudySession.running}|${coStudySession.saved_at}`
+    if (lastRoomKeyRef.current === key) return
+    lastRoomKeyRef.current = key
+    applyRestoredSnapshot({
+      mode: coStudySession.mode,
+      remaining: coStudySession.remaining,
+      running: coStudySession.running,
+      savedAt: Date.parse(coStudySession.saved_at),
+      taskId: activeSelectedTaskId,
+    }, coStudySession)
+  }, [coStudySession, applyRestoredSnapshot, activeSelectedTaskId])
+
+  // Entering a room freezes the personal timer where it is (once); leaving
+  // restores that same paused position. While in a room the personal
+  // TimerState row is not written at all.
+  const prevRoomRef = useRef<string | null>(null)
+  useEffect(() => {
+    const roomId = coStudySession?.id ?? null
+    const prev = prevRoomRef.current
+    if (roomId === prev) return
+    prevRoomRef.current = roomId
+
+    if (roomId) {
+      // Only a running personal timer needs freezing; otherwise its snapshot
+      // on disk is already correct and must not be overwritten.
+      if (!prev && running) {
+        if (intervalRef.current) clearInterval(intervalRef.current)
+        setRunning(false)
+        setEndAt(null)
+        const paused = { mode, remaining, running: false, taskId: activeSelectedTaskId }
+        writeTimerSnapshot(localUserId, paused)
+        savePersonalTimerState(paused)
+      }
+    } else if (prev) {
+      const saved = readTimerSnapshot(localUserId)
+      if (saved) applyRestoredSnapshot(saved)
+    }
+  }, [coStudySession, running, mode, remaining, activeSelectedTaskId, localUserId, setRunning, savePersonalTimerState, applyRestoredSnapshot])
 
   // Background writer only — fire-and-forget, never blocks the mode transition.
   const logSession = useCallback((type: 'focus' | 'short_break' | 'long_break', startedAt: string, completed = false) => {
@@ -206,34 +286,60 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   // is closed before any async work starts, so rapid skips/expiries can't
   // double-log or queue stale transitions behind IPC round trips.
   const finishSession = useCallback((chosen?: TimerMode, completed = false) => {
-    if (!config || !sessionStartRef.current) return
+    if (!config && !coStudySession) return
+    if (!sessionStartRef.current) return
     const startedAt = sessionStartRef.current
     sessionStartRef.current = null
     logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', startedAt, completed)
 
+    const longBreakCount = coStudySession ? coStudySession.long_break_count : config?.long_break_count ?? 4
     let next: TimerMode
-    if (chosen) {
-      next = chosen
-    } else if (mode !== 'focus_time') {
-      next = 'focus_time'
-    } else {
-      focusStreakRef.current += 1
-      next = focusStreakRef.current % config.long_break_count === 0 ? 'long_break_time' : 'short_break_time'
-    }
-    if (next === 'long_break_time') focusStreakRef.current = 0
+    let nextStreak: number | undefined
 
-    const shouldAutoStart =
-      (next !== 'focus_time' && config.break_auto === 1) ||
-      (next === 'focus_time' && config.focus_auto === 1)
+    if (coStudySession) {
+      if (chosen) {
+        next = chosen
+        nextStreak = next === 'long_break_time' ? 0 : coStudySession.focus_streak ?? 0
+      } else {
+        // Deterministic from the shared row: every client derives the same
+        // next phase, so simultaneous transitions converge on the same values.
+        const phase = nextRoomPhase({ mode, focusStreak: coStudySession.focus_streak ?? 0, longBreakCount })
+        next = phase.mode
+        nextStreak = phase.focusStreak
+      }
+    } else {
+      if (chosen) {
+        next = chosen
+      } else if (mode !== 'focus_time') {
+        next = 'focus_time'
+      } else {
+        focusStreakRef.current += 1
+        next = focusStreakRef.current % longBreakCount === 0 ? 'long_break_time' : 'short_break_time'
+      }
+      if (next === 'long_break_time') focusStreakRef.current = 0
+    }
+
+    const duration = coStudySession
+      ? { focus_time: coStudySession.focus_time, short_break_time: coStudySession.short_break_time, long_break_time: coStudySession.long_break_time }[next]
+      : config ? config[next] * 60 : DEFAULT_TIMES[next]
+
+    // A shared room always continues: auto-start keeps every client's next
+    // state identical. Personal timers follow the user's auto flags.
+    const shouldAutoStart = coStudySession
+      ? true
+      : (next !== 'focus_time' && config?.break_auto === 1) ||
+        (next === 'focus_time' && config?.focus_auto === 1)
 
     setMode(next)
-    setTotalSeconds(config[next] * 60)
-    setRemaining(config[next] * 60)
+    setTotalSeconds(duration)
+    setRemaining(duration)
     setRunning(shouldAutoStart)
-    setEndAt(shouldAutoStart ? Date.now() + config[next] * 60 * 1000 : null)
-    writeTimerSnapshot(localUserId, { mode: next, remaining: config[next] * 60, running: shouldAutoStart, taskId: activeSelectedTaskId })
-    saveTimerState({ mode: next, remaining: config[next] * 60, running: shouldAutoStart, taskId: activeSelectedTaskId })
-  }, [config, mode, logSession, setRunning, setMode, setRemaining, localUserId, activeSelectedTaskId, saveTimerState])
+    setEndAt(shouldAutoStart ? Date.now() + duration * 1000 : null)
+    // Re-arm the anchor for the auto-started phase: without it the next expiry
+    // sees a null ref and silently freezes at 00:00 until a remote echo lands.
+    if (shouldAutoStart) sessionStartRef.current = new Date().toISOString()
+    persistTimer({ mode: next, remaining: duration, running: shouldAutoStart, taskId: activeSelectedTaskId, focusStreak: nextStreak })
+  }, [config, coStudySession, mode, logSession, setRunning, setMode, setRemaining, activeSelectedTaskId, persistTimer])
 
   // Keep the expiry effect's reference to finishSession current across renders.
   useEffect(() => { finishSessionRef.current = finishSession }, [finishSession])
@@ -262,18 +368,22 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     finishSessionRef.current(undefined, true)
   }, [remaining, running, mode])
 
+  const durationFor = (m: TimerMode) =>
+    coStudySession
+      ? { focus_time: coStudySession.focus_time, short_break_time: coStudySession.short_break_time, long_break_time: coStudySession.long_break_time }[m]
+      : config ? config[m] * 60 : DEFAULT_TIMES[m]
+
   const handleModeChange = (next: string) => {
-    if (!config) return;
+    if (!config && !coStudySession) return;
     if (intervalRef.current) clearInterval(intervalRef.current)
     const m = next as TimerMode
     if (sessionStartRef.current) {
       finishSession(m) // logs the interrupted session, jumps to the clicked tab
     } else {
       setMode(m)
-      setTotalSeconds(config[m] * 60)
-      setRemaining(config[m] * 60)
-      writeTimerSnapshot(localUserId, { mode: m, remaining: config[m] * 60, running: false, taskId: activeSelectedTaskId })
-      saveTimerState({ mode: m, remaining: config[m] * 60, running: false, taskId: activeSelectedTaskId })
+      setTotalSeconds(durationFor(m))
+      setRemaining(durationFor(m))
+      persistTimer({ mode: m, remaining: durationFor(m), running: false, taskId: activeSelectedTaskId })
     }
   }
 
@@ -282,19 +392,16 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       sessionStartRef.current = new Date().toISOString()
       setEndAt(Date.now() + remaining * 1000)
       setRunning(true)
-      writeTimerSnapshot(localUserId, { mode, remaining, running: true, taskId: activeSelectedTaskId })
-      saveTimerState({ mode, remaining, running: true, taskId: activeSelectedTaskId })
+      persistTimer({ mode, remaining, running: true, taskId: activeSelectedTaskId })
     } else {
       if (intervalRef.current) clearInterval(intervalRef.current)
       setRunning(false)
-      writeTimerSnapshot(localUserId, { mode, remaining, running: false, taskId: activeSelectedTaskId })
-      saveTimerState({ mode, remaining, running: false, taskId: activeSelectedTaskId })
+      persistTimer({ mode, remaining, running: false, taskId: activeSelectedTaskId })
     }
   }
 
   const handleRestart = () => {
-    if (!config) return
-    const full = config[mode] * 60
+    const full = durationFor(mode)
     const now = Date.now()
     // Keep the partial run before resetting so restarts don't erase focus time.
     if (sessionStartRef.current) {
@@ -305,8 +412,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     setTotalSeconds(full)
     setRemaining(full)
     setEndAt(now + full * 1000)
-    writeTimerSnapshot(localUserId, { mode, remaining: full, running: true, taskId: activeSelectedTaskId })
-    saveTimerState({ mode, remaining: full, running: true, taskId: activeSelectedTaskId })
+    persistTimer({ mode, remaining: full, running: true, taskId: activeSelectedTaskId })
   }
 
   const handleSkip = () => {
@@ -316,6 +422,12 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
 
   const handleTaskChange = (nextId: string) => {
     const id = nextId || null
+    // The task is personal even in a room: switching it must not reset the
+    // shared clock for everyone.
+    if (coStudySession) {
+      setSelectedTaskId(id)
+      return
+    }
     const full = config ? config[mode] * 60 : remaining
     const wasRunning = running
     const restart = config ? config.restart_on_task_switch === 1 : true
@@ -339,10 +451,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       }
     }
     setSelectedTaskId(id)
-    if(restart){
-      writeTimerSnapshot(localUserId, { mode, remaining: full, running: wasRunning && restart, taskId: id })
-      saveTimerState({ mode, remaining: full, running: wasRunning && restart, taskId: id })
-    }
+    if (restart) persistTimer({ mode, remaining: full, running: wasRunning && restart, taskId: id })
   }
 
   const formatTime = (s: number) => {
@@ -358,11 +467,10 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       if (intervalRef.current) clearInterval(intervalRef.current)
       setRunning(false)
       setEndAt(null)
-      writeTimerSnapshot(localUserId, { mode, remaining, running: false, taskId: activeSelectedTaskId })
-      saveTimerState({ mode, remaining, running: false, taskId: activeSelectedTaskId })
+      persistTimer({ mode, remaining, running: false, taskId: activeSelectedTaskId })
     },
     selectTask: (id: string) => handleTaskChange(id),
-  }), [running, mode, remaining, localUserId, activeSelectedTaskId, setRunning, writeTimerSnapshot, saveTimerState, handleTaskChange])
+  }), [running, mode, remaining, activeSelectedTaskId, setRunning, persistTimer, handleTaskChange])
 
   const fraction = totalSeconds > 0 ? Math.max(0, Math.min(0.9999, remaining / totalSeconds)) : 0
   const end = -Math.PI / 2 - 2 * Math.PI * fraction
@@ -373,6 +481,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
 
   return (
     <section aria-label="Pomodoro timer" className="flex w-full flex-col self-start rounded-3xl border border-border bg-card p-6 shadow-sm">
+      <ParticipantsStrip />
       {/* Mode tabs */}
       <div className="mb-6 flex justify-center">
         <Tabs value={mode} onValueChange={handleModeChange}>

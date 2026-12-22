@@ -25,3 +25,20 @@ export function modeLabel(mode: TimerMode): 'Focus' | 'Break' {
 export function isSessionLive(session: { participant_ids: string[] }): boolean {
   return session.participant_ids.length > 0
 }
+
+/**
+ * Next phase of a shared clock, derived only from the room row so every
+ * participant computes the same result when a phase expires concurrently.
+ */
+export function nextRoomPhase(input: { mode: TimerMode; focusStreak: number; longBreakCount: number }): {
+  mode: TimerMode
+  focusStreak: number
+} {
+  if (input.mode !== 'focus_time') {
+    return { mode: 'focus_time', focusStreak: input.focusStreak }
+  }
+
+  const focusStreak = input.focusStreak + 1
+  const mode: TimerMode = focusStreak % input.longBreakCount === 0 ? 'long_break_time' : 'short_break_time'
+  return { mode, focusStreak: mode === 'long_break_time' ? 0 : focusStreak }
+}

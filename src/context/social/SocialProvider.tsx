@@ -4,7 +4,7 @@ import { useAuth } from '@/context/auth/AuthHook'
 import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
 import { toast } from '@/hooks/use-toast'
 import { sendNativeNotification } from '@/lib/notifications'
-import { SocialContext, type CoStudySessionView, type CoStudyTimes, type FriendView, type SocialRequestView } from './SocialContext'
+import { SocialContext, type CoStudyClockPatch, type CoStudySessionView, type CoStudyTimes, type FriendView, type SocialRequestView } from './SocialContext'
 import {
   acceptCoStudyInvite,
   acceptFriendRequest,
@@ -18,6 +18,7 @@ import {
   leaveCoStudySession,
   lookupUsername,
   sendFriendRequest as insertFriendRequest,
+  updateCoStudyClock as updateCoStudyClockApi,
 } from './social-api'
 
 const notify = (title: string, description: string) => {
@@ -192,6 +193,11 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     void refresh()
   }, [me, coStudySession, refresh])
 
+  const updateCoStudyClock = useCallback(async (patch: CoStudyClockPatch) => {
+    if (!coStudySession) return
+    await updateCoStudyClockApi(coStudySession.id, patch)
+  }, [coStudySession])
+
   return (
     <SocialContext.Provider value={{
       friends: enabled ? friends : [],
@@ -207,6 +213,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
       coStudySession: enabled ? coStudySession : null,
       startCoStudy,
       leaveCoStudy,
+      updateCoStudyClock,
     }}>
       {children}
     </SocialContext.Provider>

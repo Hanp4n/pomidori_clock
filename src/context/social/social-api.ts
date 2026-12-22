@@ -1,6 +1,6 @@
 import { supabase } from '@/db/supabase'
 import type { RemoteRequest } from '@/db/schema.postgres'
-import type { CoStudySessionView, CoStudyTimes, FriendView, SocialRequestView } from './SocialContext'
+import type { CoStudyClockPatch, CoStudySessionView, CoStudyTimes, FriendView, SocialRequestView } from './SocialContext'
 import type { FriendTimer } from './social-status'
 
 const db = () => supabase.schema('pomidori_clock')
@@ -42,6 +42,7 @@ export async function fetchSocial(me: string): Promise<{
       ...friendIds,
       ...requests.map(request => request.sender_id),
       ...sessions.map(session => session.created_by),
+      ...sessions.flatMap(session => session.participant_ids),
     ]),
   ])
 
@@ -82,7 +83,11 @@ export async function fetchSocial(me: string): Promise<{
       type: request.type,
       createdAt: request.created_at,
     })),
-    sessions: sessions.map(session => ({ ...session, creatorName: names.get(session.created_by) ?? 'Unknown' })),
+    sessions: sessions.map(session => ({
+      ...session,
+      creatorName: names.get(session.created_by) ?? 'Unknown',
+      participantNames: session.participant_ids.map(id => names.get(id) ?? 'Unknown'),
+    })),
   }
 }
 
@@ -183,5 +188,15 @@ export async function declineCoStudyInvite(sessionId: string): Promise<void> {
 
 export async function leaveCoStudySession(sessionId: string): Promise<void> {
   const { error } = await db().rpc('leave_co_study', { p_session_id: sessionId })
+  if (error) throw new Error(error.message)
+}
+
+/** Shared-clock write: any participant may update it (RLS "participants control"). */
+export async function updateCoStudyClock(sessionId: string, patch: CoStudyClockPatch): Promise<void> {
+  const now = new Date().toISOString()
+  const { error } = await db()
+    .from('CoStudySession')
+    .update({ ...patch, saved_at: now, updated_at: now })
+    .eq('id', sessionId)
   if (error) throw new Error(error.message)
 }

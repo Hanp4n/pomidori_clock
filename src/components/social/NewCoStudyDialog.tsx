@@ -18,7 +18,12 @@ import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
 import { useSocial } from '@/context/social/SocialHook'
 import { isFriendActive } from '@/context/social/social-status'
 
-const toMinutes = (seconds: number) => Math.max(1, Math.round(seconds / 60))
+// Personal config durations are stored in MINUTES; room durations are seconds.
+const configMinutes = (config: { focus_time: number; short_break_time: number; long_break_time: number } | null) => ({
+  focus: config?.focus_time ?? 45,
+  short: config?.short_break_time ?? 5,
+  long: config?.long_break_time ?? 15,
+})
 
 const NewCoStudyDialog = () => {
   const { friends, startCoStudy } = useSocial()
@@ -27,19 +32,20 @@ const NewCoStudyDialog = () => {
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [useMySettings, setUseMySettings] = useState(true)
-  const [focus, setFocus] = useState(toMinutes(config?.focus_time ?? 45 * 60))
-  const [shortBreak, setShortBreak] = useState(toMinutes(config?.short_break_time ?? 5 * 60))
-  const [longBreak, setLongBreak] = useState(toMinutes(config?.long_break_time ?? 15 * 60))
+  const [focus, setFocus] = useState(configMinutes(config).focus)
+  const [shortBreak, setShortBreak] = useState(configMinutes(config).short)
+  const [longBreak, setLongBreak] = useState(configMinutes(config).long)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const onOpenChange = (next: boolean) => {
     setOpen(next)
     if (next) {
+      const minutes = configMinutes(config)
       setError(null)
-      setFocus(toMinutes(config?.focus_time ?? 45 * 60))
-      setShortBreak(toMinutes(config?.short_break_time ?? 5 * 60))
-      setLongBreak(toMinutes(config?.long_break_time ?? 15 * 60))
+      setFocus(minutes.focus)
+      setShortBreak(minutes.short)
+      setLongBreak(minutes.long)
     }
   }
 
@@ -52,9 +58,9 @@ const NewCoStudyDialog = () => {
     try {
       const times = useMySettings && config
         ? {
-            focus_time: config.focus_time,
-            short_break_time: config.short_break_time,
-            long_break_time: config.long_break_time,
+            focus_time: config.focus_time * 60,
+            short_break_time: config.short_break_time * 60,
+            long_break_time: config.long_break_time * 60,
             long_break_count: config.long_break_count,
           }
         : {
