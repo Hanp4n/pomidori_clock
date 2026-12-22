@@ -61,14 +61,14 @@ jobs:
       - name: Bundle macOS uninstaller
         if: startsWith(matrix.os, 'macos')
         run: |
-          cp scripts/uninstall.sh src-tauri/target/release/bundle/dmg/
-          chmod +x src-tauri/target/release/bundle/dmg/uninstall.sh
+          cp scripts/uninstall-macos.sh src-tauri/target/release/bundle/dmg/
+          chmod +x src-tauri/target/release/bundle/dmg/uninstall-macos.sh
 
       - name: Bundle AppImage uninstaller
         if: matrix.bundle == 'appimage'
         run: |
-          cp scripts/uninstall-appimage.sh src-tauri/target/release/bundle/appimage/
-          chmod +x src-tauri/target/release/bundle/appimage/uninstall-appimage.sh
+          cp scripts/uninstall-linux.sh src-tauri/target/release/bundle/appimage/
+          chmod +x src-tauri/target/release/bundle/appimage/uninstall-linux.sh
 
       - uses: actions/upload-artifact@v4
         with:
