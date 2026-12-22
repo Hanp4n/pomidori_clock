@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -44,6 +44,14 @@ const TagSelector = ({
   const [newName, setNewName] = useState('')
   const [newColor, setNewColor] = useState('#3A34EB')
   const [edits, setEdits] = useState<Record<string, { name: string; color: string }>>({})
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null)
+
+  useEffect(() => {
+    setPortalContainer(
+      triggerRef.current?.closest<HTMLElement>('[data-slot="dialog-content"]') ?? null
+    )
+  }, [])
 
   const toggle = (tagId: string) => {
     onChange(
@@ -99,6 +107,7 @@ const TagSelector = ({
           <button
             type="button"
             id={id}
+            ref={triggerRef}
             aria-label={placeholder}
             className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-2xl border border-transparent bg-input/50 px-2.5 py-1 text-sm text-left outline-none transition-[color,box-shadow] duration-200 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
           >
@@ -120,7 +129,11 @@ const TagSelector = ({
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-2">
+        <PopoverContent
+          align="start"
+          className="w-72 p-2"
+          container={portalContainer ?? undefined}
+        >
           <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
             {tags.map((tag) => (
               <label
