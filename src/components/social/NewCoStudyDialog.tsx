@@ -16,7 +16,6 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
 import { useSocial } from '@/context/social/SocialHook'
-import { isFriendActive } from '@/context/social/social-status'
 
 // Personal config durations are stored in MINUTES; room durations are seconds.
 const configMinutes = (config: { focus_time: number; short_break_time: number; long_break_time: number } | null) => ({
@@ -26,7 +25,7 @@ const configMinutes = (config: { focus_time: number; short_break_time: number; l
 })
 
 const NewCoStudyDialog = () => {
-  const { friends, startCoStudy } = useSocial()
+  const { friends, startCoStudy, onlineIds } = useSocial()
   const { config } = usePomodoroConfig()
 
   const [open, setOpen] = useState(false)
@@ -105,7 +104,7 @@ const NewCoStudyDialog = () => {
                 <Checkbox checked={selected.includes(friend.id)} onCheckedChange={() => toggle(friend.id)} />
                 <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
                   {(friend.username[0] ?? '?').toUpperCase()}
-                  {isFriendActive(friend.timer) && (
+                  {onlineIds.has(friend.id) && (
                     <span aria-hidden="true" className="absolute right-0 bottom-0 size-2 rounded-full border-2 border-card bg-emerald-500" />
                   )}
                 </span>

@@ -10,14 +10,18 @@ import AddFriendDialog from './AddFriendDialog'
 import NewCoStudyDialog from './NewCoStudyDialog'
 
 const FriendRow = ({ friend }: { friend: FriendView }) => {
-  const { removeFriend } = useSocial()
+  const { removeFriend, onlineIds } = useSocial()
   const [open, setOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const active = isFriendActive(friend.timer)
+  // Online = connected right now (presence), independent of the timer.
+  const online = onlineIds.has(friend.id)
+  const working = online && isFriendActive(friend.timer)
   const initial = (friend.username[0] ?? '?').toUpperCase()
-  const subtitle = active ? (friend.taskTitle ?? 'No task selected') : 'Inactive'
+  const subtitle = online
+    ? (working && friend.taskTitle ? `Online · ${friend.taskTitle}` : 'Online')
+    : 'Offline'
 
   const remove = async () => {
     setRemoving(true)
@@ -36,7 +40,7 @@ const FriendRow = ({ friend }: { friend: FriendView }) => {
     <li className="flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors hover:bg-muted/50">
       <span className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
         {initial}
-        {active && (
+        {online && (
           <span
             aria-hidden="true"
             className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-card bg-emerald-500"
@@ -47,7 +51,7 @@ const FriendRow = ({ friend }: { friend: FriendView }) => {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-semibold text-foreground">{friend.username}</p>
-          {active && friend.timer && (
+          {working && friend.timer && (
             <Badge variant="secondary">{modeLabel(friend.timer.mode)}</Badge>
           )}
         </div>
@@ -72,10 +76,11 @@ const FriendRow = ({ friend }: { friend: FriendView }) => {
 }
 
 const FriendsCard = () => {
-  const { friends, ready } = useSocial()
+  const { friends, ready, onlineIds } = useSocial()
 
+  // Online first, then by name; the timer no longer decides the order.
   const sortedFriends = [...friends].sort((a, b) =>
-    Number(isFriendActive(b.timer)) - Number(isFriendActive(a.timer)) || a.username.localeCompare(b.username),
+    Number(onlineIds.has(b.id)) - Number(onlineIds.has(a.id)) || a.username.localeCompare(b.username),
   )
 
   return (

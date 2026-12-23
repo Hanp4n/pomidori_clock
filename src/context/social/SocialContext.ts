@@ -40,6 +40,8 @@ export type CoStudyClockPatch = {
 export interface SocialContextValue {
   friends: FriendView[]
   requests: SocialRequestView[]
+  /** User ids currently connected to the app (their own presence key). */
+  onlineIds: Set<string>
   ready: boolean
   error: string | null
   refresh: () => Promise<void>

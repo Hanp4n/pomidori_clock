@@ -28,6 +28,8 @@ const notify = (title: string, description: string) => {
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+const EMPTY_IDS = new Set<string>()
+
 export function SocialProvider({ children }: { children: React.ReactNode }) {
   const { user, status } = useAuth()
   const isOnline = useIsOnline()
@@ -37,6 +39,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const [friends, setFriends] = useState<FriendView[]>([])
   const [friendRequests, setFriendRequests] = useState<SocialRequestView[]>([])
   const [sessions, setSessions] = useState<CoStudySessionView[]>([])
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set())
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -132,6 +135,21 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     return () => { void supabase.removeChannel(channel) }
   }, [enabled, me, refresh])
 
+  // Presence: "online" means the app is connected right now, on any device.
+  // The user id is the presence key, so several devices collapse into one
+  // entry and a user is online while at least one of them is connected.
+  useEffect(() => {
+    if (!enabled || !me) return
+    const channel = supabase.channel('online-users', { config: { presence: { key: me } } })
+    channel.on('presence', { event: 'sync' }, () => {
+      setOnlineIds(new Set(Object.keys(channel.presenceState())))
+    })
+    channel.subscribe(status => {
+      if (status === 'SUBSCRIBED') void channel.track({ online_at: new Date().toISOString() })
+    })
+    return () => { void supabase.removeChannel(channel) }
+  }, [enabled, me])
+
   const sendFriendRequest = useCallback(async (username: string) => {
     if (!me) throw new Error('Sign in first.')
     const target = await findUserByUsername(username)
@@ -202,6 +220,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     <SocialContext.Provider value={{
       friends: enabled ? friends : [],
       requests: enabled ? requests : [],
+      onlineIds: enabled ? onlineIds : EMPTY_IDS,
       ready: enabled && ready,
       error,
       refresh,
