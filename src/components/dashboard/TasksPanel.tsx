@@ -13,19 +13,22 @@ import {
 } from '@/components/ui/dialog'
 import TagSelector, { CategoryManagerDialog, type Tag } from '@/components/tasks/TagSelector'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ChevronDown, ChevronUp, ListX, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { BrushCleaning, ChevronDown, ChevronUp, ListX, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
 import { useAuth } from '@/context/auth/AuthHook'
 import type { LocalTask } from '@/db/schema.sqlite'
 import { useDb } from '@/context/db/DbHook'
 import { useSync } from '@/context/sync/SyncHook'
 import { notifyLocalChange } from '@/context/sync/sync-bus'
+import { purgeCutoff, totalPurged, type PurgeCounts } from '@/context/sync/purge'
 import { useTasks } from '@/context/task/TaskHook'
+import { toast } from '@/hooks/use-toast'
 import { readableTextColor } from '@/lib/utils'
 
 const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | null; selectTask: (id: string) => void }) => {
   const { user, localUserId, status: authStatus } = useAuth();
-  const { remoteChanges, setRemoteChanges, notifyRemoteChange } = useSync();
-  const { tasks, taskTags, filteredTasks, selectedTagIds, setSelectedTagIds, addTask, updateTask, deleteTask, toggleComplete, clearCompleted, deleteAllTasks, refreshTaskTags } = useTasks();
+  const { remoteChanges, setRemoteChanges, notifyRemoteChange, previewPurge, purgeDeleted } = useSync();
+  const { tasks, taskTags, filteredTasks, selectedTagIds, setSelectedTagIds, addTask, updateTask, deleteTask, toggleComplete, clearCompleted, deleteAllTasks, refreshTasks, refreshTaskTags } = useTasks();
   const db = useDb();
   const [categories, setCategories] = useState<Tag[]>([])
   const [selectedTags, setSelectedTags] = useState<string[]>([])
@@ -38,6 +41,13 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   const [confirmClearCompletedOpen, setConfirmClearCompletedOpen] = useState(false)
   const [taskToDelete, setTaskToDelete] = useState<LocalTask | null>(null)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
+  const [openPurge, setOpenPurge] = useState(false)
+  const [purgeInterval, setPurgeInterval] = useState('1')
+  const [purgePreview, setPurgePreview] = useState<{ interval: string; counts: PurgeCounts } | null>(null)
+  const [purging, setPurging] = useState(false)
+
+  // A preview from another interval must never enable the confirm button.
+  const purgeCounts = purgePreview?.interval === purgeInterval ? purgePreview.counts : null
 
   // Recalculated per render; never listened to window resizes (per-resize
   // setState re-renders jank the panel while the native layout already adapts).
@@ -180,6 +190,30 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
     });
   }
 
+  const handlePurge = async () => {
+    if (!purgeCounts || totalPurged(purgeCounts) === 0) return
+    setPurging(true)
+    try {
+      const months = purgeInterval === 'all' ? null : Number(purgeInterval)
+      const counts = await purgeDeleted(purgeCutoff(months))
+      toast({
+        title: 'Deleted permanently',
+        description: `${counts.tasks} tasks, ${counts.links} links, ${counts.sessions} focus sessions and ${counts.configs} configs removed.`,
+      })
+      setOpenPurge(false)
+      await refreshTasks()
+      await loadTags()
+    } catch (err) {
+      console.error('Failed to purge:', err)
+      toast({
+        title: 'Nothing was deleted',
+        description: err instanceof Error ? err.message : 'The cleanup failed.',
+      })
+    } finally {
+      setPurging(false)
+    }
+  }
+
   useEffect(() => {
     if (authStatus === 'loading') return;
     if (!db || !user) return;
@@ -203,6 +237,19 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
       }
     }
   }, [remoteChanges, db, refreshTaskTags])
+
+  useEffect(() => {
+    if (!openPurge || !db || !user) return
+    let cancelled = false
+    const months = purgeInterval === 'all' ? null : Number(purgeInterval)
+    previewPurge(purgeCutoff(months))
+      .then(counts => { if (!cancelled) setPurgePreview({ interval: purgeInterval, counts }) })
+      .catch(err => {
+        console.error('Failed to preview the purge:', err)
+        if (!cancelled) setPurgePreview(null)
+      })
+    return () => { cancelled = true }
+  }, [openPurge, purgeInterval, previewPurge, db, user])
 
   const isNewTaskFormDirty =
     newTaskForm.title.trim() !== '' ||
@@ -263,6 +310,16 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
             title="Delete all tasks"
           >
             <ListX />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground hover:text-foreground"
+            disabled={authStatus !== 'authenticated'}
+            onClick={() => setOpenPurge(true)}
+            title="Permanently delete old deleted data"
+          >
+            <BrushCleaning />
           </Button>
           <Dialog open={openNewTask} onOpenChange={handleNewTaskOpenChange}>
             <DialogTrigger asChild>
@@ -414,6 +471,53 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                   }}
                 >
                   Delete all
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog open={openPurge} onOpenChange={setOpenPurge}>
+            <DialogContent className="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Permanently delete history?</DialogTitle>
+                <DialogDescription>
+                  Deleted tasks, their tag links, matching focus sessions and deleted pomodoro settings are removed from this device and the cloud. This cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 py-2">
+                <div className="space-y-2">
+                  <Label htmlFor="purge-interval">Older than</Label>
+                  <Select value={purgeInterval} onValueChange={setPurgeInterval}>
+                    <SelectTrigger id="purge-interval" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">1 month</SelectItem>
+                      <SelectItem value="2">2 months</SelectItem>
+                      <SelectItem value="6">6 months</SelectItem>
+                      <SelectItem value="12">1 year</SelectItem>
+                      <SelectItem value="all">Everything deleted</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  {purgeCounts === null
+                    ? 'Checking…'
+                    : totalPurged(purgeCounts) === 0
+                      ? 'Nothing to delete for this interval.'
+                      : `${purgeCounts.tasks} tasks · ${purgeCounts.links} links · ${purgeCounts.sessions} focus sessions · ${purgeCounts.configs} configs`}
+                </p>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setOpenPurge(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={purging || purgeCounts === null || totalPurged(purgeCounts) === 0}
+                  onClick={handlePurge}
+                >
+                  {purging ? 'Deleting…' : 'Delete permanently'}
                 </Button>
               </DialogFooter>
             </DialogContent>

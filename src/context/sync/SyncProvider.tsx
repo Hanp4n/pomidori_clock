@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useIsOnline } from '../connectivity/ConnectivityHook';
 import { useAuth } from '../auth/AuthHook';
-import { pullTable, pushTable } from '@/context/sync/sync-data';
+import { pullTable, previewPurge as previewPurgeRows, purgeDeleted as purgeDeletedRows, pushTable } from '@/context/sync/sync-data';
+import { EMPTY_PURGE_COUNTS } from '@/context/sync/purge';
 import type { SyncableRegistry } from '@/context/sync/sync-diff';
 import { useDb } from '../db/DbHook';
 import { onLocalChange } from '@/context/sync/sync-bus';
@@ -117,6 +118,36 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     await pullFromRemote();
     await pushTables(ALL_TABLES);
   }, [pullFromRemote, pushTables, authStatus, isOnline, db]);
+
+  const previewPurge = useCallback(async (cutoff: string | null) => {
+    if (!db) return EMPTY_PURGE_COUNTS;
+    return previewPurgeRows(localUserId, cutoff);
+  }, [db, localUserId]);
+
+  const purgeDeleted = useCallback(async (cutoff: string | null) => {
+    if (!db || !isOnline || authStatus !== 'authenticated') {
+      throw new Error('Purging needs an internet connection and a signed-in account.');
+    }
+    return serial('push', async () => {
+      setStatus('syncing');
+      try {
+        const counts = await purgeDeletedRows(localUserId, cutoff);
+        setStatus('idle');
+        // Let every table provider refresh from the local mirror.
+        setRemoteChanges((prev) => {
+          const tables = ['Task', 'TaskCategory', 'PomodoroSession', 'PomodoroConfig'];
+          return [
+            ...prev.filter((change) => !tables.includes(change.table)),
+            ...tables.map((table) => ({ table, remoteSynced: false })),
+          ];
+        });
+        return counts;
+      } catch (err) {
+        setStatus('error');
+        throw err;
+      }
+    });
+  }, [db, isOnline, authStatus, localUserId]);
 
   useEffect(() => {
     const initializeRemoteChanges = () => {
@@ -242,7 +273,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
 
   return (
-    <SyncContext.Provider value={{ status, lastSyncedAt, sync, remoteChanges, setRemoteChanges, notifyRemoteChange }}>
+    <SyncContext.Provider value={{ status, lastSyncedAt, sync, remoteChanges, setRemoteChanges, notifyRemoteChange, previewPurge, purgeDeleted }}>
       {children}
     </SyncContext.Provider>
   );

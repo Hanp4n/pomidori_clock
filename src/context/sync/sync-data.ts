@@ -3,6 +3,11 @@ import { supabase } from "../../db/supabase";
 import { getOperation } from "../../db/local-agnostic-operations";
 import { getMapper } from "./sync-mappers";
 import { diff, isNewer, type SyncableRegistry } from "./sync-diff";
+import {
+  isSessionPurgeable,
+  isTombstonePurgeable,
+  type PurgeCounts,
+} from "./purge";
 
 export { isNewer } from "./sync-diff";
 
@@ -134,6 +139,149 @@ export async function pullTable(
     cursor ?? "",
   );
   if (newest) await writeCursor(conn, tableName, newest);
+}
+
+// ============================================================
+// Purge
+// ============================================================
+// Deleted rows are tombstones: they exist so the deletion can travel to other
+// devices, but nothing ever removes them. A purge deletes them for good, on
+// the device and in Supabase.
+
+type TombstoneRow = { id: string; deleted_at: string | null; is_synced: number | boolean };
+type LinkTombstoneRow = TombstoneRow & { task_id: string };
+type SessionRow = { id: string; task_id: string | null; ended_at: string | null };
+
+type PurgeCandidates = {
+  taskIds: string[];
+  linkIds: string[];
+  sessionIds: string[];
+  configIds: string[];
+};
+
+const toCounts = (candidates: PurgeCandidates): PurgeCounts => ({
+  tasks: candidates.taskIds.length,
+  links: candidates.linkIds.length,
+  sessions: candidates.sessionIds.length,
+  configs: candidates.configIds.length,
+});
+
+/**
+ * Rows a purge with this cutoff would remove. Tombstones only count once they
+ * synced (an unsynced one would be resurrected by the next pull), and a
+ * purged task takes every link and session that points at it along with it.
+ */
+async function loadPurgeCandidates(
+  userId: string,
+  cutoff: string | null,
+): Promise<PurgeCandidates> {
+  const conn = await db;
+  const [taskRows, linkRows, configRows, sessionRows] = await Promise.all([
+    conn.select<TombstoneRow[]>(
+      `SELECT id, deleted_at, is_synced FROM "Task" WHERE user_id = $1 AND deleted_at IS NOT NULL`,
+      [userId],
+    ),
+    conn.select<LinkTombstoneRow[]>(
+      `SELECT id, task_id, deleted_at, is_synced FROM "TaskCategory" WHERE user_id = $1 AND deleted_at IS NOT NULL`,
+      [userId],
+    ),
+    conn.select<TombstoneRow[]>(
+      `SELECT id, deleted_at, is_synced FROM "PomodoroConfig" WHERE user_id = $1 AND deleted_at IS NOT NULL`,
+      [userId],
+    ),
+    conn.select<SessionRow[]>(
+      `SELECT id, task_id, ended_at FROM "PomodoroSession" WHERE user_id = $1`,
+      [userId],
+    ),
+  ]);
+
+  const taskIds = taskRows.filter((row) => isTombstonePurgeable(row, cutoff)).map((row) => row.id);
+  const taskIdSet = new Set(taskIds);
+
+  return {
+    taskIds,
+    linkIds: linkRows
+      .filter((row) => taskIdSet.has(row.task_id) || isTombstonePurgeable(row, cutoff))
+      .map((row) => row.id),
+    configIds: configRows.filter((row) => isTombstonePurgeable(row, cutoff)).map((row) => row.id),
+    sessionIds: sessionRows
+      .filter((row) => isSessionPurgeable(row, cutoff) || (row.task_id !== null && taskIdSet.has(row.task_id)))
+      .map((row) => row.id),
+  };
+}
+
+/** What `purgeDeleted` would remove, without touching anything. */
+export async function previewPurge(userId: string, cutoff: string | null): Promise<PurgeCounts> {
+  if (!db) return toCounts({ taskIds: [], linkIds: [], sessionIds: [], configIds: [] });
+  return toCounts(await loadPurgeCandidates(userId, cutoff));
+}
+
+async function deleteRemoteRows(table: string, ids: string[], userId: string): Promise<void> {
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const chunk = ids.slice(i, i + ID_CHUNK);
+    const { error } = await supabase
+      .schema("pomidori_clock")
+      .from(table)
+      .delete()
+      .eq("user_id", userId)
+      .in("id", chunk);
+    if (error) throw new Error(`Error purging ${table}: ${error.message}`);
+  }
+}
+
+async function deleteLocalRows(conn: Db, table: string, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const chunk = ids.slice(i, i + ID_CHUNK);
+    const placeholders = chunk.map((_, index) => `$${index + 1}`).join(", ");
+    await conn.execute(`DELETE FROM "${table}" WHERE "id" IN (${placeholders})`, chunk);
+  }
+}
+
+/**
+ * Permanently removes deleted rows from the device and Supabase. Remote
+ * deletes go first and any error aborts: deleting locally first would let the
+ * next pull bring the rows back.
+ */
+export async function purgeDeleted(userId: string, cutoff: string | null): Promise<PurgeCounts> {
+  if (!db) return toCounts({ taskIds: [], linkIds: [], sessionIds: [], configIds: [] });
+  const conn = await db;
+  const candidates = await loadPurgeCandidates(userId, cutoff);
+  const counts = toCounts(candidates);
+  if (counts.tasks + counts.links + counts.sessions + counts.configs === 0) return counts;
+
+  // Children first, so no FK action (cascade, restrict or set null) is relied on.
+  await deleteRemoteRows("PomodoroSession", candidates.sessionIds, userId);
+  await deleteRemoteRows("TaskCategory", candidates.linkIds, userId);
+  for (let i = 0; i < candidates.taskIds.length; i += ID_CHUNK) {
+    const chunk = candidates.taskIds.slice(i, i + ID_CHUNK);
+    const { error } = await supabase
+      .schema("pomidori_clock")
+      .from("TimerState")
+      .update({ task_id: null })
+      .eq("user_id", userId)
+      .in("task_id", chunk);
+    if (error) throw new Error(`Error detaching timer state: ${error.message}`);
+  }
+  await deleteRemoteRows("Task", candidates.taskIds, userId);
+  await deleteRemoteRows("PomodoroConfig", candidates.configIds, userId);
+
+  // Local mirror of the remote work, in the same order. Detach the timer
+  // before its task disappears so the FK cascade cannot wipe the timer state.
+  const now = new Date().toISOString();
+  for (let i = 0; i < candidates.taskIds.length; i += ID_CHUNK) {
+    const chunk = candidates.taskIds.slice(i, i + ID_CHUNK);
+    const placeholders = chunk.map((_, index) => `$${index + 3}`).join(", ");
+    await conn.execute(
+      `UPDATE "TimerState" SET "task_id" = NULL, "updated_at" = $1, "is_synced" = 0 WHERE "user_id" = $2 AND "task_id" IN (${placeholders})`,
+      [now, userId, ...chunk],
+    );
+  }
+  await deleteLocalRows(conn, "PomodoroSession", candidates.sessionIds);
+  await deleteLocalRows(conn, "TaskCategory", candidates.linkIds);
+  await deleteLocalRows(conn, "Task", candidates.taskIds);
+  await deleteLocalRows(conn, "PomodoroConfig", candidates.configIds);
+
+  return counts;
 }
 
 async function readCursor(conn: Db, tableName: string): Promise<string | null> {
