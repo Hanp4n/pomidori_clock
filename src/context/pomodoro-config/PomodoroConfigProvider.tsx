@@ -6,6 +6,7 @@ import { useSync } from '../sync/SyncHook';
 import { createPomodoroConfig as createConfigOp, updatePomodoroConfig as updateConfigOp, getOperation } from '@/db/local-agnostic-operations';
 import { notifyLocalChange } from '../sync/sync-bus';
 import { PomodoroConfigContext, type NewPomodoroConfigInput } from './PomodoroConfigContext';
+import { pickConfigRow } from './select-config';
 
 const CONFIG_COLUMNS = 'id, user_id, focus_time, short_break_time, long_break_time, long_break_count, focus_auto, break_auto, sound_enabled, restart_on_task_switch, created_at, updated_at, deleted_at, is_synced';
 
@@ -15,16 +16,36 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
   const { sync, remoteChanges, setRemoteChanges, notifyRemoteChange } = useSync();
   const [config, setConfig] = useState<LocalPomodoroConfig | null>(null);
 
-  // ponytail: one config row per user (LIMIT 1) — the schema allows many but
-  // the app only ever reads/writes the first; add a list UI if that changes.
+  // Config is a singleton per account, but sync merges rows by id and every
+  // device/install used to mint its own row, so accounts ended up with dozens.
+  // Keep the picked row and tombstone the rest: soft deletes ride the normal
+  // sync, so the cleanup reaches Supabase and every other device.
+  const collapseConfigRows = useCallback(async (
+    rows: LocalPomodoroConfig[],
+  ): Promise<LocalPomodoroConfig | null> => {
+    const winner = pickConfigRow(rows);
+    if (!db || !winner || rows.length < 2) return winner;
+
+    for (const row of rows) {
+      if (row.id === winner.id) continue;
+      const operation = getOperation(
+        'PomodoroConfig',
+        authStatus === 'guest' ? 'HARD_DELETE' : 'SOFT_DELETE',
+      )(row);
+      await db.execute(operation.sql, operation.values);
+    }
+    notifyLocalChange('PomodoroConfig');
+    return winner;
+  }, [db, authStatus]);
+
   const fetchConfig = useCallback(async (): Promise<LocalPomodoroConfig | null> => {
     if (!db || !user) return null;
     const rows = await db.select<LocalPomodoroConfig[]>(
-      `SELECT ${CONFIG_COLUMNS} FROM PomodoroConfig WHERE user_id = $1 AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1`,
+      `SELECT ${CONFIG_COLUMNS} FROM PomodoroConfig WHERE user_id = $1 AND deleted_at IS NULL`,
       [user.id],
     );
-    return rows[0] ?? null;
-  }, [db, user]);
+    return collapseConfigRows(rows);
+  }, [db, user, collapseConfigRows]);
 
   const refreshConfig = useCallback(async (): Promise<LocalPomodoroConfig | null> => {
     const fetched = await fetchConfig();
@@ -36,6 +57,10 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
     if (!db) { console.error('addConfig skipped: db unavailable'); return; }
     if (!localUserId) return;
 
+    // One timestamp for both fields: pickConfigRow treats updated_at >
+    // created_at as "edited by the user", and a millisecond write skew is not
+    // an edit.
+    const now = new Date().toISOString();
     const newConfig: LocalPomodoroConfig = {
       id: crypto.randomUUID(),
       user_id: localUserId,
@@ -47,8 +72,8 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
       break_auto: input.break_auto ?? 0,
       sound_enabled: input.sound_enabled ?? 1,
       restart_on_task_switch: input.restart_on_task_switch ?? 1,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: now,
+      updated_at: now,
       deleted_at: null,
       is_synced: 0,
     };
@@ -134,11 +159,15 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
       const update = async () => {
         const newRemoteChanges = notifyRemoteChange("PomodoroConfig", true);
         setRemoteChanges([...newRemoteChanges]);
-        await refreshConfig();
+        const fetched = await refreshConfig();
+        // A tombstone pushed by another device can delete the last local row.
+        // Pulls never recreate rows, so the account would stay config-less
+        // until a restart: recreate a default right after the successful pull.
+        if (!fetched) await addConfig({});
       };
       update();
     }
-  }, [remoteChanges, db, notifyRemoteChange, setRemoteChanges, refreshConfig]);
+  }, [remoteChanges, db, notifyRemoteChange, setRemoteChanges, refreshConfig, addConfig]);
 
   return (
     <PomodoroConfigContext.Provider value={{ config, refreshConfig, addConfig, updateConfig, deleteConfig }}>
