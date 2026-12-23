@@ -11,15 +11,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import TagSelector, { type Tag } from '@/components/tasks/TagSelector'
+import TagSelector, { CategoryManagerDialog, type Tag } from '@/components/tasks/TagSelector'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pencil, Plus, Settings, Trash2 } from 'lucide-react'
 import { useAuth } from '@/context/auth/AuthHook'
 import type { LocalTask } from '@/db/schema.sqlite'
 import { useDb } from '@/context/db/DbHook'
 import { useSync } from '@/context/sync/SyncHook'
 import { notifyLocalChange } from '@/context/sync/sync-bus'
 import { useTasks } from '@/context/task/TaskHook'
+import { readableTextColor } from '@/lib/utils'
 
 const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | null; selectTask: (id: string) => void }) => {
   const { user, localUserId, status: authStatus } = useAuth();
@@ -30,6 +31,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [modifyTaskTags, setModifyTaskTags] = useState<string[]>([])
   const [openNewTask, setOpenNewTask] = useState(false)
+  const [openManageCategories, setOpenManageCategories] = useState(false)
   const [openModifyTaskForm, setOpenModifyTaskForm] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
@@ -119,6 +121,9 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
         [now, catId],
       );
     }
+    setSelectedTags(prev => prev.filter(id => id !== catId))
+    setModifyTaskTags(prev => prev.filter(id => id !== catId))
+    setSelectedTagIds(prev => prev.filter(id => id !== catId))
     notifyLocalChange("Category");
     await loadTags();
   }
@@ -227,6 +232,15 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
           Tasks{openCount > 0 && <span className="ml-2 tabular-nums text-foreground">{openCount}</span>}
         </p>
         <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => setOpenManageCategories(true)}
+            title="Manage categories"
+          >
+            <Settings />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -346,6 +360,15 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
         </div>
       </div>
 
+      <CategoryManagerDialog
+        open={openManageCategories}
+        onOpenChange={setOpenManageCategories}
+        tags={categories}
+        onCreate={handleCreateCategory}
+        onUpdate={handleUpdateCategory}
+        onDelete={handleDeleteCategory}
+      />
+
       {/* Tag filter chips */}
       {categories.length > 0 && (
         <div className="flex gap-1.5 overflow-x-auto px-6 pt-1 pb-3">
@@ -374,7 +397,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                 className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
                   active ? 'ring-2 ring-ring ring-offset-1 ring-offset-background' : ''
                 }`}
-                style={{ backgroundColor: tag.color }}
+                style={{ backgroundColor: tag.color, color: readableTextColor(tag.color) }}
               >
                 {tag.name}
               </button>
@@ -511,7 +534,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                       <span
                         key={tag.id}
                         className="inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-semibold"
-                        style={{ backgroundColor: tag.color }}
+                        style={{ backgroundColor: tag.color, color: readableTextColor(tag.color) }}
                       >
                         {tag.name}
                       </span>

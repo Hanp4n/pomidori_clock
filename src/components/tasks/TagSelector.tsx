@@ -6,11 +6,203 @@ import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { IconChevronDown, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react'
+import { readableTextColor } from '@/lib/utils'
 
 export type Tag = {
   id: string
   name: string
   color: string
+}
+
+const safeColor = (color: string) => {
+  const hex = color.length === 9 && color.startsWith('#') ? color.slice(0, 7) : color
+  return /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#808080'
+}
+
+type CategoryCreateDialogProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onCreate?: (name: string, color: string) => void
+}
+
+const CategoryCreateDialog = ({ open, onOpenChange, onCreate }: CategoryCreateDialogProps) => {
+  const [name, setName] = useState('')
+  const [color, setColor] = useState('#3A34EB')
+
+  const handleCreate = () => {
+    if (!name.trim() || !onCreate) return
+    onCreate(name.trim(), safeColor(color))
+    setName('')
+    setColor('#3A34EB')
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New category</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="new-category-name">Title</Label>
+            <Input
+              id="new-category-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Category name"
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="new-category-color">Color</Label>
+            <div className="flex items-center gap-2">
+              <label className="relative size-8 shrink-0 cursor-pointer rounded-full" style={{ backgroundColor: color }}>
+                <input
+                  type="color"
+                  value={color}
+                  onChange={(e) => setColor(e.target.value)}
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                />
+              </label>
+              <Input
+                id="new-category-color"
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                className="font-mono"
+              />
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button
+            onClick={handleCreate}
+            className="bg-slate-900 hover:bg-slate-800 text-white"
+          >
+            Save changes
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type CategoryManagerDialogProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  tags: Tag[]
+  onCreate?: (name: string, color: string) => void
+  onUpdate?: (id: string, name: string, color: string) => void
+  onDelete?: (id: string) => void
+}
+
+type CategoryManagerBodyProps = Omit<CategoryManagerDialogProps, 'open' | 'onOpenChange'> & {
+  onNew: () => void
+  onDone: () => void
+}
+
+// Mounted fresh each time the dialog opens, so `edits` starts from the current tags.
+const CategoryManagerBody = ({ tags, onCreate, onUpdate, onDelete, onNew, onDone }: CategoryManagerBodyProps) => {
+  const [edits, setEdits] = useState<Record<string, { name: string; color: string }>>(
+    () => Object.fromEntries(tags.map((tag) => [tag.id, { name: tag.name, color: tag.color }]))
+  )
+
+  const updateEdit = (id: string, field: 'name' | 'color', value: string) => {
+    setEdits((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }))
+  }
+
+  const handleSave = () => {
+    if (!onUpdate) return
+    for (const tag of tags) {
+      const e = edits[tag.id]
+      if (e && (e.name !== tag.name || e.color !== tag.color)) {
+        onUpdate(tag.id, e.name, safeColor(e.color))
+      }
+    }
+    onDone()
+  }
+
+  return (
+    <>
+      {onCreate && (
+        <Button
+          variant="outline"
+          onClick={onNew}
+          className="flex items-center gap-2"
+        >
+          <IconPlus className="size-4" />
+          New category
+        </Button>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        {tags.map((tag) => (
+          <div key={tag.id} className="flex items-center gap-2">
+            <Input
+              value={edits[tag.id]?.name ?? tag.name}
+              onChange={(e) => updateEdit(tag.id, 'name', e.target.value)}
+              className="flex-1"
+            />
+            <div className="flex items-center gap-1.5">
+              <label
+                className="relative size-8 shrink-0 cursor-pointer rounded-full"
+                style={{ backgroundColor: edits[tag.id]?.color ?? tag.color }}
+              >
+                <input
+                  type="color"
+                  value={edits[tag.id]?.color ?? tag.color}
+                  onChange={(e) => updateEdit(tag.id, 'color', e.target.value)}
+                  className="absolute inset-0 opacity-0"
+                />
+              </label>
+              <Input
+                value={edits[tag.id]?.color ?? tag.color}
+                onChange={(e) => updateEdit(tag.id, 'color', e.target.value)}
+                className="w-24 font-mono"
+              />
+            </div>
+            {onDelete && (
+              <button
+                type="button"
+                className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => onDelete(tag.id)}
+              >
+                <IconTrash className="mx-auto size-4" />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <DialogFooter>
+        <Button
+          onClick={handleSave}
+          className="bg-slate-900 hover:bg-slate-800 text-white"
+        >
+          Save changes
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}
+
+export const CategoryManagerDialog = ({ open, onOpenChange, ...props }: CategoryManagerDialogProps) => {
+  const [openCreate, setOpenCreate] = useState(false)
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="flex max-h-[calc(100dvh_-_2rem)] flex-col overflow-hidden sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Manage categories</DialogTitle>
+          </DialogHeader>
+          <CategoryManagerBody
+            {...props}
+            onNew={() => setOpenCreate(true)}
+            onDone={() => onOpenChange(false)}
+          />
+        </DialogContent>
+      </Dialog>
+      <CategoryCreateDialog open={openCreate} onOpenChange={setOpenCreate} onCreate={props.onCreate} />
+    </>
+  )
 }
 
 type TagSelectorProps = {
@@ -22,11 +214,6 @@ type TagSelectorProps = {
   onUpdate?: (id: string, name: string, color: string) => void
   onDelete?: (id: string) => void
   placeholder?: string
-}
-
-const safeColor = (color: string) => {
-  const hex = color.length === 9 && color.startsWith('#') ? color.slice(0, 7) : color
-  return /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#808080'
 }
 
 const TagSelector = ({
@@ -41,9 +228,6 @@ const TagSelector = ({
 }: TagSelectorProps) => {
   const [openCreate, setOpenCreate] = useState(false)
   const [openManage, setOpenManage] = useState(false)
-  const [newName, setNewName] = useState('')
-  const [newColor, setNewColor] = useState('#3A34EB')
-  const [edits, setEdits] = useState<Record<string, { name: string; color: string }>>({})
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null)
 
@@ -59,42 +243,6 @@ const TagSelector = ({
         ? selected.filter((t) => t !== tagId)
         : [...selected, tagId]
     )
-  }
-
-  const handleCreate = () => {
-    if (!newName.trim() || !onCreate) return
-    onCreate(newName.trim(), safeColor(newColor))
-    setNewName('')
-    setNewColor('#3A34EB')
-    setOpenCreate(false)
-  }
-
-  const openManageDialog = () => {
-    const initial: Record<string, { name: string; color: string }> = {}
-    for (const tag of tags) initial[tag.id] = { name: tag.name, color: tag.color }
-    setEdits(initial)
-    setOpenManage(true)
-  }
-
-  const updateEdit = (id: string, field: 'name' | 'color', value: string) => {
-    setEdits((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }))
-  }
-
-  const handleSaveManage = () => {
-    if (!onUpdate) return
-    for (const tag of tags) {
-      const e = edits[tag.id]
-      if (e && (e.name !== tag.name || e.color !== tag.color)) {
-        onUpdate(tag.id, e.name, safeColor(e.color))
-      }
-    }
-    setOpenManage(false)
-  }
-
-  const handleDeleteCategory = (tagId: string) => {
-    if (!onDelete) return
-    onDelete(tagId)
-    onChange(selected.filter((t) => t !== tagId))
   }
 
   const selectedTags = tags.filter((tag) => selected.includes(tag.id))
@@ -118,7 +266,7 @@ const TagSelector = ({
                 <span
                   key={tag.id}
                   className="inline-flex h-5 items-center gap-1 rounded-full px-2 text-xs font-medium"
-                  style={{ backgroundColor: tag.color }}
+                  style={{ backgroundColor: tag.color, color: readableTextColor(tag.color) }}
                 >
                   {tag.name}
                 </span>
@@ -176,7 +324,7 @@ const TagSelector = ({
                   <button
                     type="button"
                     className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted"
-                    onClick={openManageDialog}
+                    onClick={() => setOpenManage(true)}
                   >
                     <IconSettings className="size-4" />
                     Manage categories
@@ -188,115 +336,15 @@ const TagSelector = ({
         </PopoverContent>
       </Popover>
 
-      <Dialog open={openCreate} onOpenChange={setOpenCreate}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>New category</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="new-category-name">Title</Label>
-              <Input
-                id="new-category-name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="Category name"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="new-category-color">Color</Label>
-              <div className="flex items-center gap-2">
-                <label className="relative size-8 shrink-0 cursor-pointer rounded-full" style={{ backgroundColor: newColor }}>
-                  <input
-                    type="color"
-                    value={newColor}
-                    onChange={(e) => setNewColor(e.target.value)}
-                    className="absolute inset-0 opacity-0 cursor-pointer"
-                  />
-                </label>
-                <Input
-                  id="new-category-color"
-                  value={newColor}
-                  onChange={(e) => setNewColor(e.target.value)}
-                  className="font-mono"
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              onClick={handleCreate}
-              className="bg-slate-900 hover:bg-slate-800 text-white"
-            >
-              Save changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={openManage} onOpenChange={setOpenManage}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Manage categories</DialogTitle>
-          </DialogHeader>
-          {onCreate && (
-            <Button
-              variant="outline"
-              onClick={() => setOpenCreate(true)}
-              className="flex items-center gap-2"
-            >
-              <IconPlus className="size-4" />
-              New category
-            </Button>
-          )}
-          <div className="flex flex-col gap-3">
-            {tags.map((tag) => (
-              <div key={tag.id} className="flex items-center gap-2">
-                <Input
-                  value={edits[tag.id]?.name ?? tag.name}
-                  onChange={(e) => updateEdit(tag.id, 'name', e.target.value)}
-                  className="flex-1"
-                />
-                <div className="flex items-center gap-1.5">
-                  <label
-                    className="relative size-8 shrink-0 cursor-pointer rounded-full"
-                    style={{ backgroundColor: edits[tag.id]?.color ?? tag.color }}
-                  >
-                    <input
-                      type="color"
-                      value={edits[tag.id]?.color ?? tag.color}
-                      onChange={(e) => updateEdit(tag.id, 'color', e.target.value)}
-                      className="absolute inset-0 opacity-0"
-                    />
-                  </label>
-                  <Input
-                    value={edits[tag.id]?.color ?? tag.color}
-                    onChange={(e) => updateEdit(tag.id, 'color', e.target.value)}
-                    className="w-24 font-mono"
-                  />
-                </div>
-                {onDelete && (
-                  <button
-                    type="button"
-                    className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => handleDeleteCategory(tag.id)}
-                  >
-                    <IconTrash className="mx-auto size-4" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button
-              onClick={handleSaveManage}
-              className="bg-slate-900 hover:bg-slate-800 text-white"
-            >
-              Save changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CategoryCreateDialog open={openCreate} onOpenChange={setOpenCreate} onCreate={onCreate} />
+      <CategoryManagerDialog
+        open={openManage}
+        onOpenChange={setOpenManage}
+        tags={tags}
+        onCreate={onCreate}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+      />
     </>
   )
 }
