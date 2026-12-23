@@ -267,44 +267,46 @@ const MetricsView = () => {
           </label>
         </div>
 
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" onClick={() => step(-1)} aria-label={`Previous ${mode === 'weekly' ? 'week' : 'month'}`}>
-            <ChevronLeft />
-          </Button>
+        <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto">
+          <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
+            <Button variant="ghost" size="icon-sm" onClick={() => step(-1)} aria-label={`Previous ${mode === 'weekly' ? 'week' : 'month'}`}>
+              <ChevronLeft />
+            </Button>
 
-          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-            <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="w-52 justify-center gap-2" aria-label={`Choose period, currently ${period.label}`}>
-                <CalendarDays />
-                {period.label}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-auto p-0">
-              <Calendar
-                mode="single"
-                selected={anchor}
-                onSelect={date => {
-                  if (!date) return
-                  setAnchor(startOfDay(date))
-                  setCalendarOpen(false)
-                }}
-                captionLayout="dropdown"
-                startMonth={new Date(2024, 0, 1)}
-                endMonth={today}
-                disabled={{ after: today }}
-              />
-            </PopoverContent>
-          </Popover>
+            <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm" className="min-w-0 flex-1 shrink justify-start gap-2 sm:w-52 sm:flex-none" aria-label={`Choose period, currently ${period.label}`}>
+                  <CalendarDays />
+                  <span className="truncate">{period.label}</span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-auto p-0">
+                <Calendar
+                  mode="single"
+                  selected={anchor}
+                  onSelect={date => {
+                    if (!date) return
+                    setAnchor(startOfDay(date))
+                    setCalendarOpen(false)
+                  }}
+                  captionLayout="dropdown"
+                  startMonth={new Date(2024, 0, 1)}
+                  endMonth={today}
+                  disabled={{ after: today }}
+                />
+              </PopoverContent>
+            </Popover>
 
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => step(1)}
-            disabled={!canStepMetricsForward(mode, anchor, today)}
-            aria-label={`Next ${mode === 'weekly' ? 'week' : 'month'}`}
-          >
-            <ChevronRight />
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => step(1)}
+              disabled={!canStepMetricsForward(mode, anchor, today)}
+              aria-label={`Next ${mode === 'weekly' ? 'week' : 'month'}`}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
 
           <Button
             variant="outline"
