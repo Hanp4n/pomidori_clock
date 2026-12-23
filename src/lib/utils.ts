@@ -5,6 +5,12 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+// A number input's value, or null while the field is empty. Lets the user
+// clear a field before typing instead of snapping back to a number.
+export function numberInput(input: HTMLInputElement): number | null {
+  return Number.isNaN(input.valueAsNumber) ? null : input.valueAsNumber
+}
+
 // WCAG relative luminance, so text on an arbitrary background stays readable.
 const linear = (c: number) => {
   const s = c / 255

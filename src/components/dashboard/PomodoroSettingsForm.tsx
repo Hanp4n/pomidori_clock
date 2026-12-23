@@ -4,20 +4,22 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
+import { numberInput } from '@/lib/utils'
 
 type Draft = {
-  focus_time: number
-  short_break_time: number
-  long_break_time: number
-  long_break_count: number
+  focus_time: number | null
+  short_break_time: number | null
+  long_break_time: number | null
+  long_break_count: number | null
   focus_auto: boolean
   break_auto: boolean
   sound_enabled: boolean
   restart_on_task_switch: boolean
 }
 
-const clampMinutes = (value: number) =>
-  Math.min(180, Math.max(1, Math.round(Number.isFinite(value) ? value : 1)))
+// Empty or invalid fields fall back to 1 on save.
+const clampMinutes = (value: number | null) =>
+  Math.min(180, Math.max(1, Math.round(value !== null && Number.isFinite(value) ? value : 1)))
 
 const NUMBER_FIELDS = [
   { key: 'focus_time', label: 'Focus (min)' },
@@ -108,8 +110,8 @@ const PomodoroSettingsForm = () => {
               inputMode="numeric"
               min={1}
               max={180}
-              value={draft[key]}
-              onChange={e => setDraft(prev => ({ ...prev, [key]: e.target.valueAsNumber || prev[key] }))}
+              value={draft[key] ?? ''}
+              onChange={e => setDraft(prev => ({ ...prev, [key]: numberInput(e.target) }))}
             />
           </Label>
         ))}

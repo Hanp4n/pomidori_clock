@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
 import { useSocial } from '@/context/social/SocialHook'
+import { numberInput } from '@/lib/utils'
 
 // Personal config durations are stored in MINUTES; room durations are seconds.
 const configMinutes = (config: { focus_time: number; short_break_time: number; long_break_time: number } | null) => ({
@@ -24,6 +25,9 @@ const configMinutes = (config: { focus_time: number; short_break_time: number; l
   long: config?.long_break_time ?? 15,
 })
 
+// Empty fields fall back to 1 minute, like the task pomodoro count.
+const minutesOrOne = (value: number | null) => Math.max(1, Math.round(value ?? 1))
+
 const NewCoStudyDialog = () => {
   const { friends, startCoStudy, onlineIds } = useSocial()
   const { config } = usePomodoroConfig()
@@ -31,9 +35,9 @@ const NewCoStudyDialog = () => {
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [useMySettings, setUseMySettings] = useState(true)
-  const [focus, setFocus] = useState(configMinutes(config).focus)
-  const [shortBreak, setShortBreak] = useState(configMinutes(config).short)
-  const [longBreak, setLongBreak] = useState(configMinutes(config).long)
+  const [focus, setFocus] = useState<number | null>(configMinutes(config).focus)
+  const [shortBreak, setShortBreak] = useState<number | null>(configMinutes(config).short)
+  const [longBreak, setLongBreak] = useState<number | null>(configMinutes(config).long)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -63,9 +67,9 @@ const NewCoStudyDialog = () => {
             long_break_count: config.long_break_count,
           }
         : {
-            focus_time: focus * 60,
-            short_break_time: shortBreak * 60,
-            long_break_time: longBreak * 60,
+            focus_time: minutesOrOne(focus) * 60,
+            short_break_time: minutesOrOne(shortBreak) * 60,
+            long_break_time: minutesOrOne(longBreak) * 60,
             long_break_count: config?.long_break_count ?? 4,
           }
       await startCoStudy(selected, times)
@@ -123,15 +127,15 @@ const NewCoStudyDialog = () => {
           <div className="grid grid-cols-3 gap-2">
             <div className="flex flex-col gap-1">
               <Label htmlFor="costudy-focus">Focus (min)</Label>
-              <Input id="costudy-focus" type="number" min={1} value={focus} onChange={event => setFocus(Number(event.target.value))} />
+              <Input id="costudy-focus" type="number" min={1} value={focus ?? ''} onChange={event => setFocus(numberInput(event.target))} />
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="costudy-short">Short (min)</Label>
-              <Input id="costudy-short" type="number" min={1} value={shortBreak} onChange={event => setShortBreak(Number(event.target.value))} />
+              <Input id="costudy-short" type="number" min={1} value={shortBreak ?? ''} onChange={event => setShortBreak(numberInput(event.target))} />
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="costudy-long">Long (min)</Label>
-              <Input id="costudy-long" type="number" min={1} value={longBreak} onChange={event => setLongBreak(Number(event.target.value))} />
+              <Input id="costudy-long" type="number" min={1} value={longBreak ?? ''} onChange={event => setLongBreak(numberInput(event.target))} />
             </div>
           </div>
         )}
