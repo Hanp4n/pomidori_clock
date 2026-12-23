@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import TagSelector, { CategoryManagerDialog, type Tag } from '@/components/tasks/TagSelector'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ChevronDown, ChevronUp, Pencil, Plus, Settings, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
 import { useAuth } from '@/context/auth/AuthHook'
 import type { LocalTask } from '@/db/schema.sqlite'
 import { useDb } from '@/context/db/DbHook'
@@ -239,7 +239,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
             onClick={() => setOpenManageCategories(true)}
             title="Manage categories"
           >
-            <Settings />
+            <Tags />
           </Button>
           <Button
             variant="ghost"
