@@ -171,6 +171,10 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     await Promise.all(tasks.filter(t => t.is_completed === 1).map(deleteTask));
   }, [tasks, deleteTask]);
 
+  const deleteAllTasks = useCallback(async () => {
+    await Promise.all(tasks.map(deleteTask));
+  }, [tasks, deleteTask]);
+
   const toggleComplete = useCallback(async (id: string) => {
     if (!db) { console.error('toggleComplete skipped: db unavailable'); return; }
     const taskIndex = tasks.findIndex(t => t.id === id);
@@ -248,7 +252,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
   }, [remoteChanges, db, notifyRemoteChange, setRemoteChanges, refreshTasks]);
 
   return (
-    <TaskContext.Provider value={{ tasks, taskTags, selectedTagIds, setSelectedTagIds, filteredTasks, refreshTasks, refreshTaskTags, addTask, updateTask, deleteTask, toggleComplete, clearCompleted, incrementTaskPomodoros }}>
+    <TaskContext.Provider value={{ tasks, taskTags, selectedTagIds, setSelectedTagIds, filteredTasks, refreshTasks, refreshTaskTags, addTask, updateTask, deleteTask, toggleComplete, clearCompleted, deleteAllTasks, incrementTaskPomodoros }}>
       {children}
     </TaskContext.Provider>
   );

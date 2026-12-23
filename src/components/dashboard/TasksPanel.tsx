@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import TagSelector, { CategoryManagerDialog, type Tag } from '@/components/tasks/TagSelector'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ChevronDown, ChevronUp, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, ListX, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
 import { useAuth } from '@/context/auth/AuthHook'
 import type { LocalTask } from '@/db/schema.sqlite'
 import { useDb } from '@/context/db/DbHook'
@@ -25,7 +25,7 @@ import { readableTextColor } from '@/lib/utils'
 const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | null; selectTask: (id: string) => void }) => {
   const { user, localUserId, status: authStatus } = useAuth();
   const { remoteChanges, setRemoteChanges, notifyRemoteChange } = useSync();
-  const { tasks, taskTags, filteredTasks, selectedTagIds, setSelectedTagIds, addTask, updateTask, deleteTask, toggleComplete, clearCompleted, refreshTaskTags } = useTasks();
+  const { tasks, taskTags, filteredTasks, selectedTagIds, setSelectedTagIds, addTask, updateTask, deleteTask, toggleComplete, clearCompleted, deleteAllTasks, refreshTaskTags } = useTasks();
   const db = useDb();
   const [categories, setCategories] = useState<Tag[]>([])
   const [selectedTags, setSelectedTags] = useState<string[]>([])
@@ -34,6 +34,9 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   const [openManageCategories, setOpenManageCategories] = useState(false)
   const [openModifyTaskForm, setOpenModifyTaskForm] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
+  const [confirmDeleteAllOpen, setConfirmDeleteAllOpen] = useState(false)
+  const [confirmClearCompletedOpen, setConfirmClearCompletedOpen] = useState(false)
+  const [taskToDelete, setTaskToDelete] = useState<LocalTask | null>(null)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
 
   // Recalculated per render; never listened to window resizes (per-resize
@@ -246,12 +249,20 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
             size="icon"
             className="text-muted-foreground hover:text-destructive"
             disabled={tasks.every(t => t.is_completed !== 1)}
-            onClick={() => {
-              if (window.confirm('Delete all completed tasks?')) clearCompleted();
-            }}
+            onClick={() => setConfirmClearCompletedOpen(true)}
             title="Clear completed tasks"
           >
             <Trash2 />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground hover:text-destructive"
+            disabled={tasks.length === 0}
+            onClick={() => setConfirmDeleteAllOpen(true)}
+            title="Delete all tasks"
+          >
+            <ListX />
           </Button>
           <Dialog open={openNewTask} onOpenChange={handleNewTaskOpenChange}>
             <DialogTrigger asChild>
@@ -353,6 +364,56 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                   }}
                 >
                   Discard
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog open={confirmClearCompletedOpen} onOpenChange={setConfirmClearCompletedOpen}>
+            <DialogContent className="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Delete completed tasks?</DialogTitle>
+                <DialogDescription>
+                  Every completed task will be deleted. This cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setConfirmClearCompletedOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    await clearCompleted()
+                    setConfirmClearCompletedOpen(false)
+                  }}
+                >
+                  Delete completed
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog open={confirmDeleteAllOpen} onOpenChange={setConfirmDeleteAllOpen}>
+            <DialogContent className="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Delete all tasks?</DialogTitle>
+                <DialogDescription>
+                  Every task, including completed ones, will be deleted. This cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setConfirmDeleteAllOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    await deleteAllTasks()
+                    setConfirmDeleteAllOpen(false)
+                  }}
+                >
+                  Delete all
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -498,6 +559,31 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
         </DialogContent>
       </Dialog>
 
+      <Dialog open={taskToDelete !== null} onOpenChange={(open) => { if (!open) setTaskToDelete(null) }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete task?</DialogTitle>
+            <DialogDescription>
+              "{taskToDelete?.title}" will be deleted. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTaskToDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={async () => {
+                if (taskToDelete) await deleteTask(taskToDelete)
+                setTaskToDelete(null)
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Task rows */}
       {tasks.length === 0 ? (
         <div className="mx-6 mb-6 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border py-10 text-sm text-muted-foreground">
@@ -592,7 +678,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                     className="text-muted-foreground hover:text-destructive"
                     onClick={(e) => {
                       e.stopPropagation();
-                      deleteTask(task);
+                      setTaskToDelete(task);
                     }}
                     aria-label={`Delete ${task.title}`}
                   >

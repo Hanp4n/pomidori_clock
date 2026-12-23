@@ -23,6 +23,7 @@ export interface TaskContextValue {
   deleteTask: (task: LocalTask) => Promise<void>;
   toggleComplete: (id: string) => Promise<void>;
   clearCompleted: () => Promise<void>;
+  deleteAllTasks: () => Promise<void>;
   incrementTaskPomodoros: (id: string) => Promise<void>;
 }
 
