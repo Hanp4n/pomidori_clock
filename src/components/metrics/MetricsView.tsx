@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, FileDown } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, FileDown, SlidersHorizontal } from 'lucide-react'
 import { save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from 'recharts'
 import { startOfDay } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -13,6 +13,7 @@ import { useDb } from '@/context/db/DbHook'
 import { onLocalChange } from '@/context/sync/sync-bus'
 import { useSync } from '@/context/sync/SyncHook'
 import { useTasks } from '@/context/task/TaskHook'
+import { toast } from '@/hooks/use-toast'
 import {
   aggregateMetrics,
   canStepMetricsForward,
@@ -27,7 +28,13 @@ import {
   type MetricsUnit,
 } from './metrics'
 
-const UNIT_BUTTON_CLASS = 'h-7 rounded-lg px-2.5 text-xs font-medium aria-pressed:bg-background aria-pressed:text-foreground'
+const SEGMENT_BUTTON_CLASS =
+  'h-7 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
+const UNIT_BUTTON_CLASS =
+  'h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-pressed:bg-background aria-pressed:text-foreground'
+
+const formatAxisTick = (seconds: number, unit: MetricsUnit) =>
+  unit === 'hours' ? `${(seconds / 3600).toFixed(1)}h` : `${Math.round(seconds / 60)}m`
 
 const MetricsTooltip = ({
   active,
@@ -68,7 +75,7 @@ const MetricsTooltip = ({
   )
 }
 
-const MetricsView = () => {
+const MetricsView = ({ onBackToTimer }: { onBackToTimer?: () => void } = {}) => {
   const db = useDb()
   const { user, localUserId } = useAuth()
   const { taskTags } = useTasks()
@@ -78,6 +85,7 @@ const MetricsView = () => {
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()))
   const [unit, setUnit] = useState<MetricsUnit>('minutes')
   const [sessions, setSessions] = useState<MetricSession[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [includeInterrupted, setIncludeInterrupted] = useState(true)
@@ -92,6 +100,7 @@ const MetricsView = () => {
   const fetchSessions = useCallback(async () => {
     if (!db || !user) {
       setSessions([])
+      setLoaded(true)
       return
     }
 
@@ -112,6 +121,8 @@ const MetricsView = () => {
     } catch (err) {
       console.error('Failed to load focus history:', err)
       setError('Focus history could not be loaded.')
+    } finally {
+      setLoaded(true)
     }
   }, [db, user, localUserId, startISO, queryEndISO])
 
@@ -161,14 +172,12 @@ const MetricsView = () => {
 
   const averageSeconds = computeDailyAverageSeconds(summary, period.days.length, includeIdleDays)
   const averageSuffix = includeIdleDays ? '/ day' : '/ active day'
-  const averageValue = summary.activeDays > 0
-    ? `~${formatMetricAmount(averageSeconds, unit)} ${averageSuffix}`
-    : `${formatMetricAmount(0, unit)} ${averageSuffix}`
+  const averageValue = formatMetricAmount(averageSeconds, unit)
 
   const stats = [
-    { label: 'Focus time', value: formatMetricAmount(summary.focusSeconds, unit) },
-    { label: 'Completed Pomodoros', value: String(summary.completedPomodoros) },
-    { label: 'Daily average', value: averageValue },
+    { key: 'focus', label: 'Focus time', value: formatMetricAmount(summary.focusSeconds, unit) },
+    { key: 'completed', label: 'Completed Pomodoros', value: String(summary.completedPomodoros) },
+    { key: 'average', label: 'Daily average', value: averageValue },
   ]
 
   const step = (direction: -1 | 1) => setAnchor(current => stepMetricsPeriod(mode, current, direction))
@@ -189,7 +198,7 @@ const MetricsView = () => {
           summary={summary}
           unit={unit}
           includeInterrupted={includeInterrupted}
-          dailyAverage={averageValue}
+          dailyAverage={`${averageValue} ${averageSuffix}`}
           generatedBy={user?.username ?? user?.email ?? 'Guest'}
         />,
       ).toBlob()
@@ -202,6 +211,7 @@ const MetricsView = () => {
       if (!path) return
 
       await writeFile(path, new Uint8Array(await blob.arrayBuffer()))
+      toast({ title: 'Focus report saved', description: path })
     } catch (err) {
       console.error('Failed to export the PDF report:', err)
       setError('The PDF report could not be exported.')
@@ -212,8 +222,8 @@ const MetricsView = () => {
 
   return (
     <section aria-label="Metrics" className="flex min-h-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card px-4 py-3 shadow-sm sm:px-5">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div role="group" aria-label="Metrics period" className="flex rounded-xl bg-muted p-1">
             {(['weekly', 'monthly'] as const).map(option => (
               <button
@@ -221,53 +231,13 @@ const MetricsView = () => {
                 type="button"
                 aria-pressed={mode === option}
                 onClick={() => setMode(option)}
-                className={`h-7 rounded-lg px-3 text-xs font-medium transition-colors ${mode === option ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`${SEGMENT_BUTTON_CLASS} ${mode === option ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 {option === 'weekly' ? 'Weekly' : 'Monthly'}
               </button>
             ))}
           </div>
 
-          <div role="group" aria-label="Time unit" className="flex rounded-xl bg-muted p-1">
-            {(['minutes', 'hours'] as const).map(option => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={unit === option}
-                onClick={() => setUnit(option)}
-                className={UNIT_BUTTON_CLASS}
-              >
-                {option === 'minutes' ? 'Min' : 'Hours'}
-              </button>
-            ))}
-          </div>
-
-          <label
-            title="Sessions that were skipped, restarted, switched task or changed mode"
-            className="flex cursor-pointer items-center gap-1.5 pl-1 text-xs text-muted-foreground select-none"
-          >
-            <Checkbox
-              checked={includeInterrupted}
-              onCheckedChange={checked => setIncludeInterrupted(checked === true)}
-              aria-label="Include interrupted sessions"
-            />
-            Include interrupted
-          </label>
-
-          <label
-            title="Divide the daily average by every day in the period, including days with no focus session"
-            className="flex cursor-pointer items-center gap-1.5 pl-1 text-xs text-muted-foreground select-none"
-          >
-            <Checkbox
-              checked={includeIdleDays}
-              onCheckedChange={checked => setIncludeIdleDays(checked === true)}
-              aria-label="Count days with no focus session in the daily average"
-            />
-            Include idle days
-          </label>
-        </div>
-
-        <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto">
           <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
             <Button variant="ghost" size="icon-sm" onClick={() => step(-1)} aria-label={`Previous ${mode === 'weekly' ? 'week' : 'month'}`}>
               <ChevronLeft />
@@ -307,11 +277,54 @@ const MetricsView = () => {
               <ChevronRight />
             </Button>
           </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                <SlidersHorizontal />
+                Options
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 gap-4">
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Time unit</p>
+                <div role="group" aria-label="Time unit" className="flex w-fit rounded-xl bg-muted p-1">
+                  {(['minutes', 'hours'] as const).map(option => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={unit === option}
+                      onClick={() => setUnit(option)}
+                      className={UNIT_BUTTON_CLASS}
+                    >
+                      {option === 'minutes' ? 'Min' : 'Hours'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm select-none">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={includeInterrupted}
+                  onCheckedChange={checked => setIncludeInterrupted(checked === true)}
+                  aria-label="Include interrupted sessions"
+                />
+                <span>
+                  <span className="block font-medium text-foreground">Include interrupted sessions</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Sessions skipped, restarted, switched task or changed mode still count toward totals.
+                  </span>
+                </span>
+              </label>
+            </PopoverContent>
+          </Popover>
 
           <Button
             variant="outline"
             size="sm"
-            className="ml-1 gap-2"
+            className="gap-2"
             onClick={() => { void exportPdf() }}
             disabled={exporting}
           >
@@ -321,11 +334,28 @@ const MetricsView = () => {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-[1.3fr_1fr_1fr]">
         {stats.map(stat => (
-          <div key={stat.label} className="rounded-3xl border border-border bg-card px-5 py-4 shadow-sm">
+          <div key={stat.key} className="flex flex-col rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
             <p className="text-sm text-muted-foreground">{stat.label}</p>
-            <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-foreground">{stat.value}</p>
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5">
+              <p className={`font-bold tracking-tight tabular-nums text-foreground ${stat.key === 'focus' ? 'text-3xl' : 'text-2xl'}`}>
+                {loaded ? stat.value : '—'}
+              </p>
+              {stat.key === 'average' && (
+                <span className="text-xs text-muted-foreground">{averageSuffix}</span>
+              )}
+            </div>
+            {stat.key === 'average' && (
+              <label className="mt-2 flex w-fit cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
+                <Checkbox
+                  checked={includeIdleDays}
+                  onCheckedChange={checked => setIncludeIdleDays(checked === true)}
+                  aria-label="Include idle days in the daily average"
+                />
+                Include idle days
+              </label>
+            )}
           </div>
         ))}
       </div>
@@ -340,12 +370,19 @@ const MetricsView = () => {
         <div className="rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-foreground">Focus by day</h2>
-            <p className="text-xs text-muted-foreground">{period.label}</p>
           </div>
 
-          {summary.focusSeconds === 0 ? (
-            <div className="flex h-72 items-center justify-center px-4 text-center text-sm text-muted-foreground sm:h-80">
-              No focus sessions in this period.
+          {!loaded ? (
+            <div className="h-72 animate-pulse rounded-2xl bg-muted sm:h-80" aria-hidden="true" />
+          ) : summary.focusSeconds === 0 ? (
+            <div className="flex h-72 flex-col items-center justify-center gap-3 px-4 text-center text-sm text-muted-foreground sm:h-80">
+              <p>No focus sessions in this period.</p>
+              {onBackToTimer && (
+                <Button variant="outline" size="sm" onClick={onBackToTimer}>
+                  <ArrowLeft data-icon="inline-start" />
+                  Back to timer
+                </Button>
+              )}
             </div>
           ) : (
             <div
@@ -354,7 +391,8 @@ const MetricsView = () => {
               className="h-72 sm:h-80"
             >
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 4, bottom: 0, left: -18 }} barCategoryGap="18%">
+                <BarChart data={chartData} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap="18%">
+                  <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.12} />
                   <XAxis
                     dataKey="label"
                     tickLine={false}
@@ -362,9 +400,16 @@ const MetricsView = () => {
                     tick={{ fill: 'currentColor', fontSize: 11 }}
                     interval={mode === 'weekly' ? 0 : 2}
                   />
-                  <YAxis hide domain={[0, 'auto']} />
+                  <YAxis
+                    width={40}
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: 'currentColor', fontSize: 11, opacity: 0.65 }}
+                    tickFormatter={value => formatAxisTick(Number(value), unit)}
+                    domain={[0, 'auto']}
+                  />
                   <Tooltip
-                    cursor={{ fill: 'rgba(148, 163, 184, 0.14)' }}
+                    cursor={{ fill: 'var(--muted)' }}
                     content={<MetricsTooltip categories={summary.categories} unit={unit} />}
                   />
                   {summary.categories.map((category, index) => (
@@ -385,8 +430,18 @@ const MetricsView = () => {
         </div>
 
         <div className="rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
-          <h2 className="text-base font-semibold text-foreground">Categories</h2>
-          {summary.categories.length === 0 ? (
+          <h2 className="text-sm font-semibold text-foreground">Categories</h2>
+          {!loaded ? (
+            <div className="mt-4 space-y-5" aria-hidden="true">
+              {[0, 1, 2].map(i => (
+                <div key={i} className="animate-pulse space-y-2">
+                  <div className="h-4 w-1/2 rounded bg-muted" />
+                  <div className="h-2 w-full rounded-full bg-muted" />
+                  <div className="h-3 w-1/3 rounded bg-muted" />
+                </div>
+              ))}
+            </div>
+          ) : summary.categories.length === 0 ? (
             <p className="mt-4 text-sm text-muted-foreground">No category time in this period.</p>
           ) : (
             <ul role="list" className="mt-4 space-y-5">
@@ -399,11 +454,11 @@ const MetricsView = () => {
                   <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                     <div
                       className="h-full rounded-full"
-                      style={{ width: `${Math.max(2, category.percent)}%`, backgroundColor: category.color }}
+                      style={{ width: `${category.percent}%`, backgroundColor: category.color }}
                     />
                   </div>
                   <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
-                    {formatMetricAmount(category.seconds, unit)} ({formatMetricPercent(category.percent)})
+                    {formatMetricAmount(category.seconds, unit)}
                   </p>
                 </li>
               ))}

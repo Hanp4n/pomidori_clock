@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { IconUserPlus } from '@tabler/icons-react'
+import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -40,8 +40,8 @@ const AddFriendDialog = () => {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm">
-          <IconUserPlus data-icon="inline-start" />
+        <Button variant="secondary" size="sm">
+          <UserPlus data-icon="inline-start" />
           Add friend
         </Button>
       </DialogTrigger>
@@ -60,7 +60,7 @@ const AddFriendDialog = () => {
           />
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="submit" disabled={!username.trim() || sending}>
+            <Button type="submit" variant="primary" disabled={!username.trim() || sending}>
               {sending ? 'Sending…' : 'Send request'}
             </Button>
           </DialogFooter>

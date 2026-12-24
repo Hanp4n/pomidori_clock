@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { IconChevronDown, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react'
+import { ChevronDown, Plus, Settings, Trash2 } from 'lucide-react'
 import { readableTextColor } from '@/lib/utils'
 
 export type Tag = {
@@ -76,7 +76,8 @@ const CategoryCreateDialog = ({ open, onOpenChange, onCreate }: CategoryCreateDi
         <DialogFooter>
           <Button
             onClick={handleCreate}
-            className="bg-foreground text-background hover:bg-foreground/90"
+            variant="primary"
+            className="w-full rounded-xl"
           >
             Save changes
           </Button>
@@ -129,7 +130,7 @@ const CategoryManagerBody = ({ tags, onCreate, onUpdate, onDelete, onNew, onDone
           onClick={onNew}
           className="flex items-center gap-2"
         >
-          <IconPlus className="size-4" />
+          <Plus className="size-4" />
           New category
         </Button>
       )}
@@ -165,7 +166,7 @@ const CategoryManagerBody = ({ tags, onCreate, onUpdate, onDelete, onNew, onDone
                 className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 onClick={() => onDelete(tag.id)}
               >
-                <IconTrash className="mx-auto size-4" />
+                <Trash2 className="mx-auto size-4" />
               </button>
             )}
           </div>
@@ -174,7 +175,8 @@ const CategoryManagerBody = ({ tags, onCreate, onUpdate, onDelete, onNew, onDone
       <DialogFooter>
         <Button
           onClick={handleSave}
-          className="bg-foreground text-background hover:bg-foreground/90"
+          variant="primary"
+          className="w-full rounded-xl"
         >
           Save changes
         </Button>
@@ -257,7 +259,7 @@ const TagSelector = ({
             id={id}
             ref={triggerRef}
             aria-label={placeholder}
-            className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-2xl border border-transparent bg-input/50 px-2.5 py-1 text-sm text-left outline-none transition-[color,box-shadow] duration-200 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
+            className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-2xl border border-transparent bg-input/50 px-2.5 py-1 text-sm text-left outline-none transition-[color,box-shadow] duration-200 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
           >
             {selectedTags.length === 0 ? (
               <span className="text-muted-foreground">{placeholder}</span>
@@ -272,7 +274,7 @@ const TagSelector = ({
                 </span>
               ))
             )}
-            <IconChevronDown
+            <ChevronDown
               className="ml-auto size-4 shrink-0 text-muted-foreground"
             />
           </button>
@@ -316,7 +318,7 @@ const TagSelector = ({
                     className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted"
                     onClick={() => setOpenCreate(true)}
                   >
-                    <IconPlus className="size-4" />
+                    <Plus className="size-4" />
                     New category
                   </button>
                 )}
@@ -326,7 +328,7 @@ const TagSelector = ({
                     className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted"
                     onClick={() => setOpenManage(true)}
                   >
-                    <IconSettings className="size-4" />
+                    <Settings className="size-4" />
                     Manage categories
                   </button>
                 )}

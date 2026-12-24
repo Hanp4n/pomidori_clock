@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useCallback, forwardRef, useImperativeHand
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { IconPlayerPlay, IconPlayerPause, IconPlayerSkipForward, IconRefresh, IconBulb, IconApple, IconBed } from '@tabler/icons-react'
+import { Apple, Bed, Lightbulb, Pause, Play, RotateCw, SkipForward } from 'lucide-react'
 import { useAuth } from '@/context/auth/AuthHook'
 import { sendNativeNotification } from '@/lib/notifications'
 import { useDb } from '@/context/db/DbHook'
@@ -30,10 +30,10 @@ const DECORATIVE_R = 130
 const PROGRESS_R = 115
 const PROGRESS_STROKE = 4
 
-const MODE_ICONS: Record<TimerMode, typeof IconBulb> = {
-  focus_time: IconBulb,
-  short_break_time: IconApple,
-  long_break_time: IconBed,
+const MODE_ICONS: Record<TimerMode, typeof Lightbulb> = {
+  focus_time: Lightbulb,
+  short_break_time: Apple,
+  long_break_time: Bed,
 }
 
 interface PomodoroCardProps {
@@ -480,10 +480,10 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     ` ${CENTER + PROGRESS_R * Math.cos(end)} ${CENTER + PROGRESS_R * Math.sin(end)}`
 
   return (
-    <section aria-label="Pomodoro timer" className="flex w-full flex-col self-start rounded-3xl border border-border bg-card p-6 shadow-sm">
+    <section aria-label="Pomodoro timer" className="flex w-full flex-col self-start rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
       <ParticipantsStrip />
       {/* Mode tabs */}
-      <div className="mb-6 flex justify-center">
+      <div className="mb-5 flex justify-center">
         <Tabs value={mode} onValueChange={handleModeChange}>
           <TabsList>
             {(Object.keys(MODE_ICONS) as TimerMode[]).map(m => {
@@ -498,6 +498,8 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
           </TabsList>
         </Tabs>
       </div>
+
+      
 
       {/* Timer ring */}
       <div className="mb-4 flex justify-center">
@@ -532,65 +534,85 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
               strokeLinecap="round"
             />
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-            <span className={`text-5xl font-bold tracking-tight tabular-nums text-foreground transition-colors ${running ? '' : 'text-muted-foreground/70'}`}>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span
+              className={`text-5xl font-bold tracking-tight tabular-nums text-foreground transition-colors ${running ? '' : 'text-muted-foreground/70'}`}
+              aria-label={`${formatTime(remaining)} remaining`}
+            >
               {formatTime(remaining)}
-            </span>
-            <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              {mode === 'focus_time' ? 'Focus' : mode === 'short_break_time' ? 'Short break' : 'Long break'}
             </span>
           </div>
         </div>
       </div>
-
-      {/* Selected task */}
-      <div className="mb-5 text-center">  
-        { (
-          <Select value={activeSelectedTaskId ?? ''} onValueChange={handleTaskChange}>
-            <SelectTrigger className="mx-auto mt-2 h-8 max-w-[240px]" aria-label="Select a task">
-              <SelectValue placeholder="Select a task" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none">None</SelectItem>
-              {filteredTasks.filter(t => t.is_completed !== 1).map(t => (
-                <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+      {/* Selected task — chosen before focusing */}
+      <div className="mb-7 flex flex-col items-center">
+        {/* <label
+          htmlFor="pomodoro-task"
+          className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground"
+        >
+          Working on
+        </label> */}
+        <Select value={activeSelectedTaskId ?? ''} onValueChange={handleTaskChange}>
+          <SelectTrigger id="pomodoro-task" className="h-8 w-full max-w-[260px]">
+            <SelectValue placeholder="Select a task" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__none">None</SelectItem>
+            {filteredTasks.filter(t => t.is_completed !== 1).map(t => (
+              <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Controls */}
-      <div className="flex items-center justify-center gap-2">
-        {running && (
-          <Button variant="outline" onClick={handleRestart} className="rounded-xl" title="Restart this session from the beginning">
-            <IconRefresh data-icon="inline-start" />
-            Restart
-          </Button>
-        )}
+      {/* Controls — fixed slots keep Start/Pause centered in both states */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div className="flex justify-end">
+          {running && (
+            <Button
+              variant="ghost"
+              onClick={handleRestart}
+              className="rounded-xl"
+              title="Restart this session from the beginning"
+              aria-label="Restart this session from the beginning"
+            >
+              <RotateCw data-icon="inline-start" />
+              <span className="hidden sm:inline">Restart</span>
+            </Button>
+          )}
+        </div>
         <Button
           onClick={handleToggle}
           size="lg"
-          className="w-28 rounded-xl bg-foreground text-background hover:bg-foreground/90"
+          variant="primary"
+          className="w-28 rounded-xl"
         >
           {running ? (
             <>
-              <IconPlayerPause data-icon="inline-start" />
+              <Pause data-icon="inline-start" />
               Pause
             </>
           ) : (
             <>
-              <IconPlayerPlay data-icon="inline-start" />
+              <Play data-icon="inline-start" />
               Start
             </>
           )}
         </Button>
-        {running && (
-          <Button variant="outline" onClick={handleSkip} className="rounded-xl" title="End this session and move on">
-            <IconPlayerSkipForward data-icon="inline-start" />
-            Skip
-          </Button>
-        )}
+        <div className="flex justify-start">
+          {running && (
+            <Button
+              variant="ghost"
+              onClick={handleSkip}
+              className="rounded-xl"
+              title="End this session and move on"
+              aria-label="End this session and move on"
+            >
+              <SkipForward data-icon="inline-start" />
+              <span className="hidden sm:inline">Skip</span>
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   )

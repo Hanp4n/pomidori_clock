@@ -129,7 +129,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
             </button>
             {!user?.is_guest && (
               <span
-                className={`size-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-muted-foreground/50'}`}
+                className={`size-2 rounded-full ${isOnline ? 'bg-success' : 'bg-muted-foreground/50'}`}
                 title={isOnline ? 'Connected to Supabase' : 'Working offline'}
               />
             )}
@@ -142,7 +142,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
               className="mr-1 hidden h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium shadow-sm lg:flex"
               title={isOnline ? 'Connected to Supabase' : 'Working offline'}
             >
-              <span aria-hidden="true" className={`size-1.5 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-muted-foreground/50'}`} />
+              <span aria-hidden="true" className={`size-1.5 rounded-full ${isOnline ? 'bg-success' : 'bg-muted-foreground/50'}`} />
               <Cloud className="size-3.5 text-muted-foreground" />
               {isOnline ? 'Online' : 'Offline'}
             </span>

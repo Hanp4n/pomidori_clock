@@ -43,11 +43,11 @@ const Dashboard = () => {
         </div>
 
         <div className={section === 'metrics' ? 'contents' : 'hidden'}>
-          <MetricsView />
+          <MetricsView onBackToTimer={() => setSection('pomodoro')} />
         </div>
 
         <div className={section === 'social' ? 'contents' : 'hidden'}>
-          <SocialView />
+          <SocialView onOpenTimer={() => setSection('pomodoro')} />
         </div>
       </main>
     </div>

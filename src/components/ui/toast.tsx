@@ -1,5 +1,5 @@
 import { Toast as ToastPrimitive } from 'radix-ui'
-import { IconX } from '@tabler/icons-react'
+import { X } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { dismissToast, useToasts } from '@/hooks/use-toast'
@@ -28,7 +28,7 @@ function Toaster() {
             )}
           </div>
           <ToastPrimitive.Close aria-label="Dismiss" className="shrink-0 rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-            <IconX className="size-4" />
+            <X className="size-4" />
           </ToastPrimitive.Close>
         </ToastPrimitive.Root>
       ))}

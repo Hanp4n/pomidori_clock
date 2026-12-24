@@ -1,24 +1,24 @@
 import { useState } from 'react'
-import { IconCheck, IconX } from '@tabler/icons-react'
+import { Check, LoaderCircle, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useSocial } from '@/context/social/SocialHook'
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 const RequestsSection = ({ compact = false }: { compact?: boolean }) => {
-  const { requests, acceptRequest, declineRequest, declineAllRequests } = useSocial()
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const { requests, ready, acceptRequest, declineRequest, declineAllRequests } = useSocial()
+  const [busy, setBusy] = useState<{ id: string; action: 'accept' | 'decline' | 'all' } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const run = async (id: string, action: () => Promise<void>) => {
-    setBusyId(id)
+  const run = async (id: string, action: 'accept' | 'decline' | 'all', execute: () => Promise<void>) => {
+    setBusy({ id, action })
     setError(null)
     try {
-      await action()
+      await execute()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
-      setBusyId(null)
+      setBusy(null)
     }
   }
 
@@ -30,47 +30,71 @@ const RequestsSection = ({ compact = false }: { compact?: boolean }) => {
           <Button
             variant="ghost"
             size="xs"
-            onClick={() => run('all', declineAllRequests)}
-            disabled={busyId !== null}
+            className="text-muted-foreground hover:text-destructive"
+            onClick={() => {
+              if (!window.confirm('Decline all pending requests?')) return
+              void run('all', 'all', declineAllRequests)
+            }}
+            disabled={busy !== null}
           >
-            Remove all
+            {busy?.action === 'all' ? 'Declining…' : 'Decline all'}
           </Button>
         )}
       </div>
 
-      {requests.length === 0 ? (
+      {!ready ? (
+        <div className="space-y-2" aria-hidden="true">
+          <div className="h-12 animate-pulse rounded-2xl bg-muted" />
+          {!compact && <div className="h-12 animate-pulse rounded-2xl bg-muted" />}
+        </div>
+      ) : requests.length === 0 ? (
         <p className="text-sm text-muted-foreground">No pending requests.</p>
       ) : (
         <ul role="list" className="flex flex-col gap-1.5">
-          {requests.map(request => (
-            <li key={request.id} className="flex items-center gap-2 rounded-2xl border border-border/60 px-3 py-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-bold text-secondary-foreground">
-                {(request.senderName[0] ?? '?').toUpperCase()}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{request.senderName}</p>
-                <p className="text-xs text-muted-foreground">{request.type === 'friend' ? 'Friend request' : 'Co-study invite'}</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Accept request from ${request.senderName}`}
-                disabled={busyId !== null}
-                onClick={() => run(request.id, () => acceptRequest(request.id))}
+          {requests.map(request => {
+            const rowBusy = busy?.id === request.id
+            return (
+              <li
+                key={request.id}
+                aria-busy={rowBusy}
+                className={`flex items-center gap-2 rounded-2xl border border-border/60 px-3 py-2 ${rowBusy ? 'opacity-70' : ''}`}
               >
-                <IconCheck />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Decline request from ${request.senderName}`}
-                disabled={busyId !== null}
-                onClick={() => run(request.id, () => declineRequest(request.id))}
-              >
-                <IconX />
-              </Button>
-            </li>
-          ))}
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-bold text-secondary-foreground">
+                  {(request.senderName[0] ?? '?').toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{request.senderName}</p>
+                  <p className="text-xs text-muted-foreground">{request.type === 'friend' ? 'Friend request' : 'Co-study invite'}</p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0"
+                  aria-label={`Accept request from ${request.senderName}`}
+                  disabled={busy !== null}
+                  onClick={() => run(request.id, 'accept', () => acceptRequest(request.id))}
+                >
+                  {busy?.id === request.id && busy.action === 'accept'
+                    ? <LoaderCircle className="animate-spin" />
+                    : <Check />}
+                  Accept
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={`Decline request from ${request.senderName}`}
+                  disabled={busy !== null}
+                  onClick={() => run(request.id, 'decline', () => declineRequest(request.id))}
+                >
+                  {busy?.id === request.id && busy.action === 'decline'
+                    ? <LoaderCircle className="animate-spin" />
+                    : <X />}
+                  Decline
+                </Button>
+              </li>
+            )
+          })}
         </ul>
       )}
 

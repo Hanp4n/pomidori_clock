@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { IconUsersGroup } from '@tabler/icons-react'
+import { UsersRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -55,6 +55,10 @@ const NewCoStudyDialog = () => {
   const toggle = (id: string) =>
     setSelected(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id]))
 
+  const sortedFriends = [...friends].sort((a, b) =>
+    Number(onlineIds.has(b.id)) - Number(onlineIds.has(a.id)) || a.username.localeCompare(b.username),
+  )
+
   const submit = async () => {
     setSending(true)
     setError(null)
@@ -85,9 +89,9 @@ const NewCoStudyDialog = () => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="secondary" size="sm">
-          <IconUsersGroup data-icon="inline-start" />
-          Co-Study
+        <Button variant="primary" size="sm">
+          <UsersRound data-icon="inline-start" />
+          Start co-study
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -97,24 +101,28 @@ const NewCoStudyDialog = () => {
         </DialogHeader>
 
         <div className="flex max-h-52 flex-col gap-1 overflow-y-auto">
-          {friends.length === 0 ? (
+          {sortedFriends.length === 0 ? (
             <p className="text-sm text-muted-foreground">Add a friend first.</p>
           ) : (
-            friends.map(friend => (
-              <label
-                key={friend.id}
-                className="flex cursor-pointer items-center gap-3 rounded-2xl px-2 py-2 transition-colors hover:bg-muted/50"
-              >
-                <Checkbox checked={selected.includes(friend.id)} onCheckedChange={() => toggle(friend.id)} />
-                <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
-                  {(friend.username[0] ?? '?').toUpperCase()}
-                  {onlineIds.has(friend.id) && (
-                    <span aria-hidden="true" className="absolute right-0 bottom-0 size-2 rounded-full border-2 border-card bg-emerald-500" />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{friend.username}</span>
-              </label>
-            ))
+            sortedFriends.map(friend => {
+              const online = onlineIds.has(friend.id)
+              return (
+                <label
+                  key={friend.id}
+                  className="flex cursor-pointer items-center gap-3 rounded-2xl px-2 py-2 transition-colors hover:bg-muted/50"
+                >
+                  <Checkbox checked={selected.includes(friend.id)} onCheckedChange={() => toggle(friend.id)} />
+                  <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+                    {(friend.username[0] ?? '?').toUpperCase()}
+                    {online && (
+                      <span aria-hidden="true" className="absolute right-0 bottom-0 size-2 rounded-full border-2 border-card bg-success" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{friend.username}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{online ? 'Online' : 'Offline'}</span>
+                </label>
+              )
+            })
           )}
         </div>
 
@@ -143,7 +151,7 @@ const NewCoStudyDialog = () => {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         <DialogFooter>
-          <Button onClick={() => { void submit() }} disabled={selected.length === 0 || sending}>
+          <Button variant="primary" onClick={() => { void submit() }} disabled={selected.length === 0 || sending}>
             {sending ? 'Starting…' : `Send requests${selected.length > 0 ? ` (${selected.length})` : ''}`}
           </Button>
         </DialogFooter>

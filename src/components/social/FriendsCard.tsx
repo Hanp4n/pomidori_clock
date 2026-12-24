@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { IconDotsVertical } from '@tabler/icons-react'
+import { EllipsisVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -7,7 +7,6 @@ import { useSocial } from '@/context/social/SocialHook'
 import { isFriendActive, modeLabel } from '@/context/social/social-status'
 import type { FriendView } from '@/context/social/SocialContext'
 import AddFriendDialog from './AddFriendDialog'
-import NewCoStudyDialog from './NewCoStudyDialog'
 
 const FriendRow = ({ friend }: { friend: FriendView }) => {
   const { removeFriend, onlineIds } = useSocial()
@@ -24,6 +23,7 @@ const FriendRow = ({ friend }: { friend: FriendView }) => {
     : 'Offline'
 
   const remove = async () => {
+    if (!window.confirm(`Remove ${friend.username} from your friends?`)) return
     setRemoving(true)
     setError(null)
     try {
@@ -43,7 +43,7 @@ const FriendRow = ({ friend }: { friend: FriendView }) => {
         {online && (
           <span
             aria-hidden="true"
-            className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-card bg-emerald-500"
+            className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-card bg-success"
           />
         )}
       </span>
@@ -61,7 +61,7 @@ const FriendRow = ({ friend }: { friend: FriendView }) => {
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={`Options for ${friend.username}`}>
-            <IconDotsVertical />
+            <EllipsisVertical />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-52 gap-1.5 p-2">
@@ -90,15 +90,24 @@ const FriendsCard = () => {
           <h2 className="text-sm font-semibold text-foreground">Friends</h2>
           <span className="text-xs tabular-nums text-muted-foreground">{friends.length}</span>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <NewCoStudyDialog />
-          <AddFriendDialog />
-        </div>
+        <AddFriendDialog />
       </div>
 
-      {sortedFriends.length === 0 ? (
+      {!ready ? (
+        <div className="mt-4 space-y-3" aria-hidden="true">
+          {[0, 1, 2].map(i => (
+            <div key={i} className="flex animate-pulse items-center gap-3 px-2 py-2">
+              <div className="size-9 rounded-full bg-muted" />
+              <div className="flex-1 space-y-1.5">
+                <div className="h-3.5 w-1/3 rounded bg-muted" />
+                <div className="h-3 w-1/4 rounded bg-muted" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : sortedFriends.length === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground">
-          {ready ? 'No friends yet. Add one by nickname.' : 'Loading friends…'}
+          No friends yet. Add one by nickname.
         </p>
       ) : (
         <ul role="list" className="mt-2 flex flex-col">

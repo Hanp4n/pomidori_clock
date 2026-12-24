@@ -12,9 +12,10 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import TagSelector, { CategoryManagerDialog, type Tag } from '@/components/tasks/TagSelector'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { BrushCleaning, ChevronDown, ChevronUp, ListX, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
+import { BrushCleaning, ChevronDown, ChevronUp, ListX, MoreVertical, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
 import { useAuth } from '@/context/auth/AuthHook'
 import type { LocalTask } from '@/db/schema.sqlite'
 import { useDb } from '@/context/db/DbHook'
@@ -34,6 +35,8 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [modifyTaskTags, setModifyTaskTags] = useState<string[]>([])
   const [openNewTask, setOpenNewTask] = useState(false)
+  const [openMenu, setOpenMenu] = useState(false)
+  const [showCompleted, setShowCompleted] = useState(false)
   const [openManageCategories, setOpenManageCategories] = useState(false)
   const [openModifyTaskForm, setOpenModifyTaskForm] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
@@ -217,10 +220,14 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   useEffect(() => {
     if (authStatus === 'loading') return;
     if (!db || !user) return;
+    // Refetch on focus for categories created outside the app (MCP server).
     const loadCategories = async () => {
       await loadTags();
     };
+    const onFocus = () => { void loadCategories(); };
     loadCategories();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [db, user]);
 
   useEffect(() => {
@@ -273,6 +280,8 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
   }
 
   const openCount = filteredTasks.filter(t => t.is_completed !== 1).length
+  const completedCount = filteredTasks.length - openCount
+  const visibleTasks = showCompleted ? filteredTasks : filteredTasks.filter(t => t.is_completed !== 1)
 
   return (
     <section aria-label="Tasks" className="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-sm lg:absolute lg:inset-0">
@@ -288,42 +297,58 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
             className="text-muted-foreground hover:text-foreground"
             onClick={() => setOpenManageCategories(true)}
             title="Manage categories"
+            aria-label="Manage categories"
           >
             <Tags />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-destructive"
-            disabled={tasks.every(t => t.is_completed !== 1)}
-            onClick={() => setConfirmClearCompletedOpen(true)}
-            title="Clear completed tasks"
-          >
-            <Trash2 />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-destructive"
-            disabled={tasks.length === 0}
-            onClick={() => setConfirmDeleteAllOpen(true)}
-            title="Delete all tasks"
-          >
-            <ListX />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
-            disabled={authStatus !== 'authenticated'}
-            onClick={() => setOpenPurge(true)}
-            title="Permanently delete old deleted data"
-          >
-            <BrushCleaning />
-          </Button>
+          <Popover open={openMenu} onOpenChange={setOpenMenu}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-foreground"
+                title="Task cleanup"
+                aria-label="Task cleanup"
+              >
+                <MoreVertical />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-56 gap-1 p-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start text-muted-foreground hover:text-destructive"
+                disabled={tasks.every(t => t.is_completed !== 1)}
+                onClick={() => { setOpenMenu(false); setConfirmClearCompletedOpen(true) }}
+              >
+                <Trash2 data-icon="inline-start" />
+                Clear completed
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start text-muted-foreground hover:text-destructive"
+                disabled={tasks.length === 0}
+                onClick={() => { setOpenMenu(false); setConfirmDeleteAllOpen(true) }}
+              >
+                <ListX data-icon="inline-start" />
+                Delete all tasks
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start text-muted-foreground hover:text-foreground"
+                disabled={authStatus !== 'authenticated'}
+                onClick={() => { setOpenMenu(false); setOpenPurge(true) }}
+              >
+                <BrushCleaning data-icon="inline-start" />
+                Delete old history
+              </Button>
+            </PopoverContent>
+          </Popover>
           <Dialog open={openNewTask} onOpenChange={handleNewTaskOpenChange}>
             <DialogTrigger asChild>
-              <Button size="sm" className="rounded-xl bg-foreground text-background hover:bg-foreground/90">
+              <Button variant="secondary" size="sm" className="rounded-xl">
                 <Plus data-icon="inline-start" />
                 Add
               </Button>
@@ -386,8 +411,9 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                 </div>
               </div>
               <Button
+                variant="primary"
                 onClick={handleAddTask}
-                className="w-full rounded-xl bg-foreground text-background hover:bg-foreground/90"
+                className="w-full rounded-xl"
               >
                 Add task
               </Button>
@@ -540,7 +566,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
           <button
             type="button"
             onClick={() => setSelectedTagIds([])}
-            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
               selectedTagIds.length === 0
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-muted text-muted-foreground hover:bg-muted/80'
@@ -559,7 +585,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                     active ? prev.filter(id => id !== tag.id) : [...prev, tag.id]
                   )
                 }
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                   active ? 'ring-2 ring-ring ring-offset-1 ring-offset-background' : ''
                 }`}
                 style={{ backgroundColor: tag.color, color: readableTextColor(tag.color) }}
@@ -568,6 +594,20 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
               </button>
             )
           })}
+        </div>
+      )}
+
+      {completedCount > 0 && (
+        <div className="px-6 pb-3">
+          <button
+            type="button"
+            aria-expanded={showCompleted}
+            onClick={() => setShowCompleted(v => !v)}
+            className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            {showCompleted ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            {showCompleted ? 'Hide completed' : `Show completed (${completedCount})`}
+          </button>
         </div>
       )}
 
@@ -655,8 +695,9 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
             </div>
           </div>
           <Button
+            variant="primary"
             onClick={handleModifyTask}
-            className="w-full rounded-xl bg-foreground text-background hover:bg-foreground/90"
+            className="w-full rounded-xl"
           >
             Save changes
           </Button>
@@ -690,36 +731,47 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
 
       {/* Task rows */}
       {tasks.length === 0 ? (
-        <div className="mx-6 mb-6 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border py-10 text-sm text-muted-foreground">
-          No tasks yet — add your first one.
+        <div className="mx-6 mb-6 flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border py-10 text-sm text-muted-foreground">
+          <p>No tasks yet — add your first one.</p>
+          <Button variant="primary" size="sm" className="rounded-xl" onClick={() => setOpenNewTask(true)}>
+            <Plus data-icon="inline-start" />
+            Add your first task
+          </Button>
         </div>
       ) : filteredTasks.length === 0 ? (
         <div className="mx-6 mb-6 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border py-10 text-sm text-muted-foreground">
           No tasks match the selected tags.
         </div>
+      ) : visibleTasks.length === 0 ? (
+        <div className="mx-6 mb-6 flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border py-10 text-sm text-muted-foreground">
+          No active tasks — all done.
+        </div>
       ) : (
         <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto border-t border-border">
-          {filteredTasks.map(task => (
+          {visibleTasks.map(task => (
             <li
               key={task.id}
               className={`relative overflow-hidden px-6 py-3 transition-colors ${
                 task.is_completed === 1
-                  ? 'cursor-default'
-                  : `cursor-pointer hover:bg-muted/50 ${selectedTaskId === task.id ? 'bg-muted/50 ring-2 ring-ring ring-inset' : ''}`
+                  ? ''
+                  : `hover:bg-muted/50 ${selectedTaskId === task.id ? 'bg-muted/50 ring-2 ring-ring ring-inset' : ''}`
               }`}
-              onClick={() => { if (task.is_completed !== 1) selectTask(task.id) }}
             >
               <div className="flex items-center justify-between gap-3">
                 <Checkbox
                   checked={task.is_completed === 1}
                   onCheckedChange={() => toggleComplete(task.id)}
-                  onClick={(e) => e.stopPropagation()}
                   className="shrink-0"
                   aria-label={`Mark ${task.title} as completed`}
                 />
-                <div className="min-w-0 flex-1 pl-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <h3 className={`truncate text-sm font-semibold ${task.is_completed === 1 ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</h3>
+                <button
+                  type="button"
+                  disabled={task.is_completed === 1}
+                  onClick={() => selectTask(task.id)}
+                  className="min-w-0 flex-1 pl-1 text-left disabled:cursor-default"
+                >
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className={`truncate text-sm font-semibold ${task.is_completed === 1 ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</span>
                     {(taskTags[task.id] ?? []).map(tag => (
                       <span
                         key={tag.id}
@@ -729,11 +781,11 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                         {tag.name}
                       </span>
                     ))}
-                  </div>
+                  </span>
                   {task.description && (
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{clampDescription(task.description, descChars)}</p>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{clampDescription(task.description, descChars)}</span>
                   )}
-                </div>
+                </button>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <div className="flex items-center rounded-lg border border-border">
                     <button
@@ -745,15 +797,11 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
                     >
                       <ChevronUp className="size-3.5 text-muted-foreground" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); handleAdjustPomodoros(task, -1); }}
-                      disabled={task.completed_pomodoros <= 0}
-                      aria-label="Decrement completed pomodoros"
-                      className={`h-7 px-1.5 text-xs font-medium tabular-nums hover:bg-muted disabled:pointer-events-none ${task.completed_pomodoros >= task.n_pomodoros ? 'text-primary' : 'text-muted-foreground'}`}
+                    <span
+                      className={`flex h-7 items-center px-1.5 text-xs font-medium tabular-nums ${task.completed_pomodoros >= task.n_pomodoros ? 'text-primary' : 'text-muted-foreground'}`}
                     >
                       {task.completed_pomodoros}/{task.n_pomodoros}
-                    </button>
+                    </span>
                     <button
                       type="button"
                       className="flex h-7 w-6 items-center justify-center hover:bg-muted"

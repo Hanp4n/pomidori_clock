@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { RotateCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
 import { useTasks } from '@/context/task/TaskHook'
 import type { LocalPomodoroConfig, LocalTask } from '@/db/schema.sqlite'
@@ -42,8 +41,6 @@ const computeMetrics = (
 
   // Projected from the current clock, so every render (task edit, timer start,
   // pause, skip, config change) shows a correct finish hour without a refresh.
-  // shortcut: recomputed only on render, so it drifts while the app sits idle —
-  // the Refresh button covers that until a 1-minute tick is ever needed.
   const end = new Date(Date.now() + (totalMinutes - startedMinutes) * 60_000)
   const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -59,40 +56,56 @@ const formatLength = (totalMinutes: number) =>
 
 const MetricsStrip = ({ mode, remaining }: { mode?: TimerMode; remaining?: number } = {}) => {
   const { config: liveConfig } = usePomodoroConfig()
-  const { filteredTasks } = useTasks()
-  // Re-render on demand; computeMetrics re-reads Date.now() at render.
-  const [, setRefreshTick] = useState(0)
+  const { tasks } = useTasks()
+  // The projection depends on the wall clock, so refresh once a minute and
+  // whenever the window regains focus instead of exposing a manual refresh.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const refresh = () => setTick(n => n + 1)
+    const id = setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
 
   // Provider state, so settings edits and synced configs land without a reload.
   const config = liveConfig ?? DEFAULT_CONFIG
+  const unfinished = tasks.filter(t => t.is_completed !== 1)
+
+  if (unfinished.length === 0) {
+    return (
+      <section aria-label="Today" className="mt-4 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Today</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          No active tasks — add one or reopen a task to see your projected finish time.
+        </p>
+      </section>
+    )
+  }
 
   const { sessions, finishHour, totalMinutes } = computeMetrics(
-    filteredTasks,
+    tasks,
     config,
     mode !== undefined && remaining !== undefined ? { mode, remaining } : undefined,
   )
-  const unfinished = filteredTasks.filter(t => t.is_completed !== 1)
 
   const stats: { label: string; value: string; sub: string }[] = [
-    { label: 'Sessions left', value: filteredTasks.length > 0 ? String(sessions) : '...', sub: filteredTasks.length > 0 ? `${unfinished.length} unfinished tasks` : 'No tasks' },
-    { label: 'Finishing hour', value: filteredTasks.length > 0 ? finishHour : '...', sub: filteredTasks.length > 0 ? 'from now' : 'No tasks' },
-    { label: 'Total length', value: filteredTasks.length > 0 ?  formatLength(totalMinutes) : '...', sub: filteredTasks.length > 0 ?  'start to finish' : 'No tasks' },
+    {
+      label: 'Sessions left',
+      value: String(sessions),
+      sub: `${unfinished.length} unfinished ${unfinished.length === 1 ? 'task' : 'tasks'}`,
+    },
+    { label: 'Projected finish', value: finishHour, sub: 'at the current pace' },
+    { label: 'Total remaining', value: formatLength(totalMinutes), sub: 'including breaks' },
   ]
 
   return (
-    <section aria-label="Today" className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-3xl border border-border bg-card px-6 py-4 shadow-sm">
-      <div className="flex items-center gap-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Today</p>
-        <button
-          type="button"
-          onClick={() => setRefreshTick(n => n + 1)}
-          aria-label="Refresh timeline"
-          title="Refresh"
-          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <RotateCw className="h-3.5 w-3.5" />
-        </button>
-      </div>
+    <section aria-label="Today" className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Today</p>
       {stats.map(s => (
         <div key={s.label} className="min-w-28">
           <p className="text-[11px] font-medium text-muted-foreground">{s.label}</p>
