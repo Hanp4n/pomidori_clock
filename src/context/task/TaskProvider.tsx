@@ -239,6 +239,15 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; };
   }, [db, user, authStatus, refreshTasks, sync]);
 
+  // External writers (e.g. the MCP server) add rows straight to SQLite; pick
+  // them up when the user comes back to the app window.
+  useEffect(() => {
+    if (!db || !user) return;
+    const onFocus = () => { void refreshTasks(); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [db, user, refreshTasks]);
+
   useEffect(() => {
     const taskRemoteChanges = remoteChanges.find(remoteChange => remoteChange.table === "Task") ?? null;
     if (taskRemoteChanges && !taskRemoteChanges.remoteSynced && db) {

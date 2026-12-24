@@ -8,6 +8,11 @@
     "openpencil": {
       "type": "remote",
       "url": "http://127.0.0.1:3100/mcp"
+    },
+    "pomidori": {
+      "type": "local",
+      "command": ["node", "packages/mcp-pomidori/mcp-pomidori.mjs"],
+      "enabled": true
     }
   }
 }

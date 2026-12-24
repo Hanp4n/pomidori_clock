@@ -1,0 +1,20 @@
+{
+  "name": "pomidori-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for reading and creating tasks in the Pomidori Clock desktop app's local database.",
+  "type": "module",
+  "bin": {
+    "pomidori-mcp": "./mcp-pomidori.mjs"
+  },
+  "files": [
+    "mcp-pomidori.mjs",
+    "pomidori-db.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  }
+}
