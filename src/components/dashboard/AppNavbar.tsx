@@ -1,5 +1,6 @@
-import { BookOpen, ChartNoAxesColumn, Cloud, LogOut, Power, Settings, Smartphone, Users } from 'lucide-react'
+import { BookOpen, ChartNoAxesColumn, Cloud, LogOut, Moon, Power, Settings, Smartphone, Sun, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useTheme } from '@/hooks/useTheme'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import NotificationsBell from '@/components/notifications/NotificationsBell'
 import { useNavigate } from 'react-router-dom'
@@ -20,6 +21,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
   const navigate = useNavigate()
   const { user, status: authStatus, signOut, exit } = useAuth()
   const isOnline = useIsOnline()
+  const { dark, toggle: toggleTheme } = useTheme()
 
   const name = user ? user.username || user.email || 'Account' : 'Guest'
   const email = user?.email ?? null
@@ -94,7 +96,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
                 type="button"
                 aria-current={active === 'pomodoro' ? 'page' : undefined}
                 onClick={() => onNavigate?.('pomodoro')}
-                className={`${navTabClass} ${active === 'pomodoro' ? 'bg-slate-900 text-white hover:bg-slate-800' : ''}`}
+                className={`${navTabClass} ${active === 'pomodoro' ? 'bg-foreground text-background hover:bg-foreground/90' : ''}`}
               >
                 <BookOpen className="size-4" />
                 Pomodoro
@@ -103,7 +105,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
                 type="button"
                 aria-current={active === 'metrics' ? 'page' : undefined}
                 onClick={() => onNavigate?.('metrics')}
-                className={`${navTabClass} ${active === 'metrics' ? 'bg-slate-900 text-white hover:bg-slate-800' : ''}`}
+                className={`${navTabClass} ${active === 'metrics' ? 'bg-foreground text-background hover:bg-foreground/90' : ''}`}
               >
                 <ChartNoAxesColumn className="size-4" />
                 Metrics
@@ -112,7 +114,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
                 type="button"
                 aria-current={active === 'social' ? 'page' : undefined}
                 onClick={() => onNavigate?.('social')}
-                className={`${navTabClass} ${active === 'social' ? 'bg-slate-900 text-white hover:bg-slate-800' : ''}`}
+                className={`${navTabClass} ${active === 'social' ? 'bg-foreground text-background hover:bg-foreground/90' : ''}`}
               >
                 <Users className="size-4" />
                 Social
@@ -154,6 +156,10 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
               </PopoverTrigger>
               <PopoverContent align="end" className="w-64 gap-3">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Configuration</p>
+                <Button variant="ghost" className="justify-start" onClick={toggleTheme}>
+                  {dark ? <Sun data-icon="inline-start" /> : <Moon data-icon="inline-start" />}
+                  {dark ? 'Light mode' : 'Dark mode'}
+                </Button>
                 <PomodoroSettingsForm />
               </PopoverContent>
             </Popover>

@@ -76,7 +76,7 @@ const CategoryCreateDialog = ({ open, onOpenChange, onCreate }: CategoryCreateDi
         <DialogFooter>
           <Button
             onClick={handleCreate}
-            className="bg-slate-900 hover:bg-slate-800 text-white"
+            className="bg-foreground text-background hover:bg-foreground/90"
           >
             Save changes
           </Button>
@@ -174,7 +174,7 @@ const CategoryManagerBody = ({ tags, onCreate, onUpdate, onDelete, onNew, onDone
       <DialogFooter>
         <Button
           onClick={handleSave}
-          className="bg-slate-900 hover:bg-slate-800 text-white"
+          className="bg-foreground text-background hover:bg-foreground/90"
         >
           Save changes
         </Button>

@@ -323,7 +323,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
           </Button>
           <Dialog open={openNewTask} onOpenChange={handleNewTaskOpenChange}>
             <DialogTrigger asChild>
-              <Button size="sm" className="rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-background dark:text-foreground dark:border dark:border-border">
+              <Button size="sm" className="rounded-xl bg-foreground text-background hover:bg-foreground/90">
                 <Plus data-icon="inline-start" />
                 Add
               </Button>
@@ -387,7 +387,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
               </div>
               <Button
                 onClick={handleAddTask}
-                className="w-full rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-background dark:text-foreground dark:border dark:border-border"
+                className="w-full rounded-xl bg-foreground text-background hover:bg-foreground/90"
               >
                 Add task
               </Button>
@@ -656,7 +656,7 @@ const TasksPanel = ({ selectedTaskId, selectTask }: { selectedTaskId: string | n
           </div>
           <Button
             onClick={handleModifyTask}
-            className="w-full rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-background dark:text-foreground dark:border dark:border-border"
+            className="w-full rounded-xl bg-foreground text-background hover:bg-foreground/90"
           >
             Save changes
           </Button>

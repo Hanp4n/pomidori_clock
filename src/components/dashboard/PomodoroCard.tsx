@@ -571,7 +571,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
         <Button
           onClick={handleToggle}
           size="lg"
-          className="w-28 rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-background dark:text-foreground dark:border dark:border-border"
+          className="w-28 rounded-xl bg-foreground text-background hover:bg-foreground/90"
         >
           {running ? (
             <>
