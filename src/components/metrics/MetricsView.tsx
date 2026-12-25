@@ -222,9 +222,9 @@ const MetricsView = ({ onBackToTimer }: { onBackToTimer?: () => void } = {}) => 
 
   return (
     <section aria-label="Metrics" className="flex min-h-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <div role="group" aria-label="Metrics period" className="flex rounded-xl bg-muted p-1">
+      <div className="flex flex-col gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center">
+          <div role="group" aria-label="Metrics period" className="flex w-fit rounded-xl bg-muted p-1">
             {(['weekly', 'monthly'] as const).map(option => (
               <button
                 key={option}
@@ -245,7 +245,7 @@ const MetricsView = ({ onBackToTimer }: { onBackToTimer?: () => void } = {}) => 
 
             <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
               <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="min-w-0 flex-1 shrink justify-start gap-2 sm:w-52 sm:flex-none" aria-label={`Choose period, currently ${period.label}`}>
+                <Button variant="outline" size="sm" className="min-w-0 flex-1 shrink justify-center gap-2 sm:w-52 sm:flex-none" aria-label={`Choose period, currently ${period.label}`}>
                   <CalendarDays />
                   <span className="truncate">{period.label}</span>
                 </Button>
@@ -279,7 +279,7 @@ const MetricsView = ({ onBackToTimer }: { onBackToTimer?: () => void } = {}) => 
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-1.5">
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm" className="gap-2">
