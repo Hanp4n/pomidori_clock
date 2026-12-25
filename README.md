@@ -83,6 +83,10 @@ Local rows are keyed by **client-generated UUIDs** (reused on push, no id remapp
 
 Synced tables: `Task`, `Category`, `TaskCategory`, `PomodoroConfig`, `PomodoroSession`, `TimerState`. `User`, `AppState` and `SyncCursor` are local-only. `Friend`, `Request` and `CoStudySession` (plus the `UserDirectory` and `FriendActiveTask` views) exist only on the remote schema: they require a live connection and are not mirrored locally.
 
+## Use from OpenCode (MCP)
+
+You can manage Pomidori Clock tasks from [OpenCode](https://opencode.ai) via the published [`pomidori-mcp`](packages/mcp-pomidori/README.md) server. No clone or build needed — install the desktop app, add the snippet from that README to your OpenCode config, and ask OpenCode to list or create tasks.
+
 ## Getting started
 
 ### Prerequisites
