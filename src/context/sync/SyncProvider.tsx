@@ -203,12 +203,22 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     updateUser();
   }, [db])
 
-  // Static pulling as long as there is internet connection.
+  // Static sync as long as there is internet connection. Pulling only would
+  // leave rows written outside the app (MCP server) unsynced until re-login.
   useEffect(() => {
     if (!isOnline || authStatus !== 'authenticated') return;
-    const interval = setInterval(() => { pullFromRemote(); }, 300_000); // every 300s
+    const interval = setInterval(() => { void sync(); }, 300_000); // every 300s
     return () => clearInterval(interval);
-  }, [isOnline, authStatus, pullFromRemote]);
+  }, [isOnline, authStatus, sync]);
+
+  // External SQLite writers never fire notifyLocalChange, so push pending local
+  // rows when the user comes back to the app window.
+  useEffect(() => {
+    if (!db || !isOnline || authStatus !== 'authenticated') return;
+    const onFocus = () => { void pushTables(ALL_TABLES); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [db, isOnline, authStatus, pushTables]);
 
   // Dynamic pulling triggered once there is any changes in the remote database.
   useEffect(() => {
