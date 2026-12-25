@@ -287,10 +287,10 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   // double-log or queue stale transitions behind IPC round trips.
   const finishSession = useCallback((chosen?: TimerMode, completed = false) => {
     if (!config && !coStudySession) return
-    if (!sessionStartRef.current) return
-    const startedAt = sessionStartRef.current
-    sessionStartRef.current = null
-    logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', startedAt, completed)
+    if (sessionStartRef.current) {
+      logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', sessionStartRef.current, completed)
+      sessionStartRef.current = null
+    }
 
     const longBreakCount = coStudySession ? coStudySession.long_break_count : config?.long_break_count ?? 4
     let next: TimerMode
@@ -412,6 +412,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     setTotalSeconds(full)
     setRemaining(full)
     setEndAt(now + full * 1000)
+    setRunning(true)
     persistTimer({ mode, remaining: full, running: true, taskId: activeSelectedTaskId })
   }
 
@@ -568,18 +569,16 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       {/* Controls — fixed slots keep Start/Pause centered in both states */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         <div className="flex justify-end">
-          {running && (
-            <Button
-              variant="ghost"
-              onClick={handleRestart}
-              className="rounded-xl"
-              title="Restart this session from the beginning"
-              aria-label="Restart this session from the beginning"
-            >
-              <RotateCw data-icon="inline-start" />
-              <span className="hidden sm:inline">Restart</span>
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            onClick={handleRestart}
+            className="rounded-xl"
+            title="Restart this session from the beginning"
+            aria-label="Restart this session from the beginning"
+          >
+            <RotateCw data-icon="inline-start" />
+            <span className="hidden sm:inline">Restart</span>
+          </Button>
         </div>
         <Button
           onClick={handleToggle}
@@ -600,18 +599,16 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
           )}
         </Button>
         <div className="flex justify-start">
-          {running && (
-            <Button
-              variant="ghost"
-              onClick={handleSkip}
-              className="rounded-xl"
-              title="End this session and move on"
-              aria-label="End this session and move on"
-            >
-              <SkipForward data-icon="inline-start" />
-              <span className="hidden sm:inline">Skip</span>
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            onClick={handleSkip}
+            className="rounded-xl"
+            title="End this session and move on"
+            aria-label="End this session and move on"
+          >
+            <SkipForward data-icon="inline-start" />
+            <span className="hidden sm:inline">Skip</span>
+          </Button>
         </div>
       </div>
     </section>
