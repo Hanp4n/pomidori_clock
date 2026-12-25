@@ -127,6 +127,25 @@ Create the `pomidori_clock` schema and apply the SQL files in `supabase/migratio
 
 Pushing a `v*` tag (or running the workflow manually) triggers [.github/workflows/build.yml](.github/workflows/build.yml), which builds NSIS (Windows), DMG (macOS), AppImage/deb/rpm (Linux) and an Android APK, then publishes them to a GitHub Release. Uninstall helper scripts live in `scripts/` (`uninstall-linux.sh` for the AppImage, `uninstall-macos.sh` for the DMG).
 
+## Install on macOS
+
+The macOS build is not signed with an Apple Developer ID or notarized, so Gatekeeper quarantines it on download and refuses to open it until the quarantine flag is removed. This is expected for an unsigned build, not a sign of a corrupted download.
+
+1. Download `Pomidori.Clock_<version>_aarch64.dmg` from the [latest release](https://github.com/Hanp4n/pomidori_clock/releases/latest) (releases are built on Apple Silicon, so only the `aarch64` DMG is published).
+2. Open the DMG and drag **Pomidori Clock** into **Applications**.
+3. Open Terminal and remove the `com.apple.quarantine` attribute from the installed app:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Pomidori Clock.app"
+   ```
+
+   `-d` deletes the attribute and `-r` applies it recursively to the whole bundle. If Terminal reports that you do not have permission, run the same command with `sudo` in front.
+4. Open **Pomidori Clock** from Applications.
+
+If you tried to open the app before step 3, macOS shows *“Pomidori Clock” is damaged and can’t be opened* (or *“Apple cannot check it for malicious software”*). Dismiss the dialog, run step 3, and open the app again.
+
+To skip Terminal, try opening the app once, then go to **System Settings → Privacy & Security**, scroll to the **Security** section and click **Open Anyway**. On macOS 15 (Sequoia) and later this is the only GUI route — right-click → **Open** no longer bypasses Gatekeeper.
+
 ## License
 
 No license has been declared yet.
