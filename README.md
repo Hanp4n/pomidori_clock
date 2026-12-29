@@ -123,6 +123,7 @@ Create the `pomidori_clock` schema and apply the SQL files in `supabase/migratio
 | `npm run preview`        | Preview the production build             |
 | `npm run tauri dev`      | Run the desktop app in dev mode          |
 | `npm run tauri build`    | Build the desktop app bundles            |
+| `npm run version:bump -- <version>` | Sync the app version across npm, Tauri and Cargo |
 | `npm run tauri android init` | Initialize the Android project       |
 | `npm run tauri android dev`  | Run the Android app in dev mode      |
 | `npm run tauri android build` | Build the Android APK              |
@@ -130,6 +131,34 @@ Create the `pomidori_clock` schema and apply the SQL files in `supabase/migratio
 ## Releases
 
 Pushing a `v*` tag (or running the workflow manually) triggers [.github/workflows/build.yml](.github/workflows/build.yml), which builds NSIS (Windows), DMG (macOS), AppImage/deb/rpm (Linux) and an Android APK, then publishes them to a GitHub Release. Uninstall helper scripts live in `scripts/` (`uninstall-linux.sh` for the AppImage, `uninstall-macos.sh` for the DMG).
+
+### In-app updates (desktop)
+
+Pomidori Clock on Windows, macOS and Linux updates itself through [`tauri-plugin-updater`](https://v2.tauri.app/plugin/updater/). It checks the `latest.json` asset of the latest GitHub Release shortly after launch, every six hours, and whenever **Configuration → Check for updates** is used. When a newer release exists, an **Update vX.Y.Z** button appears in the navbar; it downloads the bundle that matches the installed package type, verifies its signature, installs it and offers to restart. If a pomodoro is running it is paused first. Automatic checks fail silently when offline; manual checks show the error.
+
+Android is not supported by the updater plugin, so Android users keep installing new APKs from the GitHub Release manually.
+
+Releases are signed with a minisign key that is separate from OS code signing. Generate a keypair once with `npm run tauri signer generate -- -w ~/.tauri/pomidori_clock.key`: the public key (`~/.tauri/pomidori_clock.key.pub`) goes into `src-tauri/tauri.conf.json`, while the private key and its password (if any) must be stored as the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets (Settings → Secrets and variables → Actions) so the workflow can sign updater artifacts. Never commit the private key. Losing it means already-installed apps can no longer receive updates.
+
+Users on v1.0.2 or older do not have the updater yet and must install v1.0.3 (or newer) manually once. In-app updates work from that version on.
+
+The release job runs `scripts/generate-latest-json.mjs`, which builds `latest.json` from the collected `.sig` files. It writes bundle-specific platform keys (`windows-x86_64-nsis`, `linux-x86_64-appimage`/`-deb`/`-rpm`, `darwin-aarch64-app`) plus the generic fallbacks the updater uses when no bundle-specific key matches. The job also fails early if the tag, `package.json`, `tauri.conf.json` and `Cargo.toml` versions disagree.
+
+### Publishing a new version
+
+1. Bump every version file at once:
+   ```sh
+   npm run version:bump -- 1.0.4
+   ```
+2. Commit the bump and push the matching tag:
+   ```sh
+   git commit -am "chore(release): v1.0.4"
+   git tag v1.0.4
+   git push origin master v1.0.4
+   ```
+3. Wait for the **Build app** workflow. The release job publishes the installers, their `.sig` files, the macOS `.app.tar.gz` and `latest.json`. Installed apps show the update button on their next check.
+
+To try a signed build locally, set `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key file and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if one was set, then run the usual `npm run tauri build` command.
 
 ## Install on macOS
 
@@ -149,6 +178,8 @@ The macOS build is not signed with an Apple Developer ID or notarized, so Gateke
 If you tried to open the app before step 3, macOS shows *“Pomidori Clock” is damaged and can’t be opened* (or *“Apple cannot check it for malicious software”*). Dismiss the dialog, run step 3, and open the app again.
 
 To skip Terminal, try opening the app once, then go to **System Settings → Privacy & Security**, scroll to the **Security** section and click **Open Anyway**. On macOS 15 (Sequoia) and later this is the only GUI route — right-click → **Open** no longer bypasses Gatekeeper.
+
+In-app updates replace the installed app bundle directly rather than downloading through a browser, so they normally avoid the quarantine flag. Until the app is signed with a Developer ID and notarized, this path is best-effort: if an updated build does not open, repeat the `xattr` command above or install the latest DMG manually.
 
 ## License
 

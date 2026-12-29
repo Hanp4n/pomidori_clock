@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Pomidori Clock",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "identifier": "com.pomidori-clock.dev",
   "build": {
     "frontendDist": "../dist",
@@ -11,7 +11,19 @@
   },
   "plugins": {
     "sql": {
-      "preload": ["sqlite:pomidori_clock_local.db"]
+      "preload": [
+        "sqlite:pomidori_clock_local.db"
+      ]
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM5NjkwQTcxMDJFRkNCQUIKUldTcnkrOENjUXBweVowNVNPdFRjc0FxN1plTlRPSm5MbkdEeHF3WjVETit3cnFEZTR2M3BXdk0K",
+      "endpoints": [
+        "https://github.com/Hanp4n/pomidori_clock/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      },
+      "requireSignedVersion": true
     }
   },
   "app": {
@@ -31,6 +43,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

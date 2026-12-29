@@ -1,7 +1,7 @@
 {
   "name": "pomidori-clock",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest",
+    "version:bump": "node scripts/bump-version.mjs",
+    "release:manifest": "node scripts/generate-latest-json.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -18,11 +20,14 @@
     "@silvermine/tauri-plugin-connectivity": "github:silvermine/tauri-plugin-connectivity",
     "@supabase/supabase-js": "^2.108.2",
     "@tailwindcss/vite": "^4.3.0",
+    "@tauri-apps/api": "~2.12.5",
     "@tauri-apps/plugin-dialog": "~2.7.3",
     "@tauri-apps/plugin-fs": "~2.5.2",
     "@tauri-apps/plugin-notification": "^2.3.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-shell": "^2.3.5",
     "@tauri-apps/plugin-sql": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -41,7 +46,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@tauri-apps/cli": "^2.11.2",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",

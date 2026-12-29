@@ -1,8 +1,11 @@
-import { BookOpen, ChartNoAxesColumn, Cloud, LogOut, Moon, Power, Settings, Smartphone, Sun, Users } from 'lucide-react'
+import { useState } from 'react'
+import { BookOpen, ChartNoAxesColumn, CircleArrowUp, Cloud, LogOut, Moon, Power, RefreshCw, RotateCw, Settings, Smartphone, Sun, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/hooks/useTheme'
+import { useUpdater } from '@/hooks/useUpdater'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import NotificationsBell from '@/components/notifications/NotificationsBell'
+import UpdateDialog from '@/components/updates/UpdateDialog'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/auth/AuthHook'
 import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
@@ -22,6 +25,11 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
   const { user, status: authStatus, signOut, exit } = useAuth()
   const isOnline = useIsOnline()
   const { dark, toggle: toggleTheme } = useTheme()
+  const [configOpen, setConfigOpen] = useState(false)
+  const updater = useUpdater({ pauseTimer })
+  const pendingUpdate = updater.update
+  const showUpdateButton =
+    pendingUpdate !== null && updater.status !== 'downloading' && updater.status !== 'installing'
 
   const name = user ? user.username || user.email || 'Account' : 'Guest'
   const email = user?.email ?? null
@@ -147,8 +155,24 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
               {isOnline ? 'Online' : 'Offline'}
             </span>
             }
+            {showUpdateButton && pendingUpdate && (
+              <Button
+                size="sm"
+                className="mr-0.5"
+                onClick={updater.openDialog}
+                title={updater.status === 'restarting' ? 'Restart Pomidori Clock to finish updating' : `Update to v${pendingUpdate.version}`}
+                aria-label={updater.status === 'restarting' ? 'Restart to finish updating Pomidori Clock' : `Update Pomidori Clock to version ${pendingUpdate.version}`}
+              >
+                {updater.status === 'restarting'
+                  ? <RotateCw data-icon="inline-start" />
+                  : <CircleArrowUp data-icon="inline-start" />}
+                <span className="hidden sm:inline">
+                  {updater.status === 'restarting' ? 'Restart to update' : `Update v${pendingUpdate.version}`}
+                </span>
+              </Button>
+            )}
             <NotificationsBell />
-            <Popover onOpenChange={open => { if (open && running && pauseTimer) pauseTimer() }}>
+            <Popover open={configOpen} onOpenChange={open => { setConfigOpen(open); if (open && running && pauseTimer) pauseTimer() }}>
               <PopoverTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Configuration">
                   <Settings />
@@ -161,11 +185,36 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
                   {dark ? 'Light mode' : 'Dark mode'}
                 </Button>
                 <PomodoroSettingsForm />
+                {updater.supported && (
+                  <>
+                    <div className="-mx-1 h-px bg-border" aria-hidden="true" />
+                    <Button
+                      variant="ghost"
+                      className="justify-start"
+                      onClick={() => { setConfigOpen(false); updater.checkForUpdates() }}
+                    >
+                      <RefreshCw data-icon="inline-start" />
+                      Check for updates
+                      {updater.currentVersion && (
+                        <span className="ml-auto text-xs font-normal text-muted-foreground">v{updater.currentVersion}</span>
+                      )}
+                    </Button>
+                  </>
+                )}
               </PopoverContent>
             </Popover>
           </div>
         </nav>
       </header>
+
+      <UpdateDialog
+        state={updater}
+        currentVersion={updater.currentVersion}
+        onClose={updater.closeDialog}
+        onUpdate={() => { void updater.startUpdate() }}
+        onRestart={() => { void updater.restart() }}
+        onRetry={updater.retry}
+      />
 
       {/* Mobile bottom navigation */}
       <nav aria-label="Sections" className="sa-bottom fixed bottom-0 inset-x-0 z-50 border-t border-border/70 bg-background/80 backdrop-blur-md lg:hidden">

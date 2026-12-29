@@ -57,6 +57,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          # Signs the updater bundles and embeds the app version in the signature.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Bundle macOS uninstaller
         if: startsWith(matrix.os, 'macos')
@@ -129,7 +132,8 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build Android APK
-        run: npm run tauri android build
+        # Android has no updater support, so skip desktop updater artifacts/signing.
+        run: npm run tauri android build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -148,18 +152,52 @@ jobs:
       contents: write
 
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: Verify tag matches app version
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          version="${tag#v}"
+          conf_version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          pkg_version="$(node -p "require('./package.json').version")"
+          cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)"
+          if [ "$version" != "$conf_version" ] || [ "$version" != "$pkg_version" ] || [ "$version" != "$cargo_version" ]; then
+            echo "::error::Tag $tag does not match tauri.conf.json ($conf_version), package.json ($pkg_version) and Cargo.toml ($cargo_version). Run 'npm run version:bump -- $version' first."
+            exit 1
+          fi
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$tag" --jq .body > release-notes.md; then
+            echo "Pomidori Clock $tag" > release-notes.md
+          fi
+
+      - name: Generate updater manifest
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          version="${tag#v}"
+          node scripts/generate-latest-json.mjs \
+            --version "$version" \
+            --artifacts artifacts \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" \
+            --notes-file release-notes.md \
+            --out artifacts/latest.json
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF#refs/tags/}"
-          mapfile -t files < <(find artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.msi" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.apk" -o -name "uninstall*.sh" \))
+          mapfile -t files < <(find artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.msi" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.apk" -o -name "*.app.tar.gz" -o -name "*.sig" -o -name "latest.json" -o -name "uninstall*.sh" \))
           gh release create "$tag" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Pomidori Clock $tag" \
-            --generate-notes \
+            --notes-file release-notes.md \
             "${files[@]}"

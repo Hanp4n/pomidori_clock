@@ -5,6 +5,8 @@
   "platforms": ["macOS", "windows", "linux"],
   "windows": ["main"],
   "permissions": [
-    "keyring:default"
+    "keyring:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }
