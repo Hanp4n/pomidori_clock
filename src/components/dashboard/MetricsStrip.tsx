@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { usePomodoroConfig } from '@/context/pomodoro-config/PomodoroConfigHook'
 import { useTasks } from '@/context/task/TaskHook'
 import type { LocalPomodoroConfig, LocalTask } from '@/db/schema.sqlite'
@@ -54,11 +56,11 @@ const computeMetrics = (
 const formatLength = (totalMinutes: number) =>
   totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m` : `${totalMinutes}m`
 
-const MetricsStrip = ({ mode, remaining }: { mode?: TimerMode; remaining?: number } = {}) => {
+const MetricsStrip = ({ mode, remaining, selectedTaskId }: { mode?: TimerMode; remaining?: number; selectedTaskId?: string | null } = {}) => {
   const { config: liveConfig } = usePomodoroConfig()
-  const { tasks } = useTasks()
+  const { filteredTasks, refreshTasks } = useTasks()
   // The projection depends on the wall clock, so refresh once a minute and
-  // whenever the window regains focus instead of exposing a manual refresh.
+  // whenever the window regains focus; the button forces the same refresh.
   const [, setTick] = useState(0)
   useEffect(() => {
     const refresh = () => setTick(n => n + 1)
@@ -74,12 +76,34 @@ const MetricsStrip = ({ mode, remaining }: { mode?: TimerMode; remaining?: numbe
 
   // Provider state, so settings edits and synced configs land without a reload.
   const config = liveConfig ?? DEFAULT_CONFIG
-  const unfinished = tasks.filter(t => t.is_completed !== 1)
+  // A selected task wins; otherwise the category filter narrows the projection.
+  const selectedTask = filteredTasks.find(t => t.id === selectedTaskId && t.is_completed !== 1)
+  const scopedTasks = selectedTask ? [selectedTask] : filteredTasks
+  const unfinished = scopedTasks.filter(t => t.is_completed !== 1)
+
+  const refreshButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="text-muted-foreground hover:text-foreground"
+      title="Refresh metrics"
+      aria-label="Refresh metrics"
+      onClick={() => {
+        setTick(n => n + 1)
+        void refreshTasks()
+      }}
+    >
+      <RefreshCw />
+    </Button>
+  )
 
   if (unfinished.length === 0) {
     return (
       <section aria-label="Today" className="mt-4 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Today</p>
+        <div className="flex items-center gap-2">
+          {refreshButton}
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Today</p>
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           No active tasks — add one or reopen a task to see your projected finish time.
         </p>
@@ -88,7 +112,7 @@ const MetricsStrip = ({ mode, remaining }: { mode?: TimerMode; remaining?: numbe
   }
 
   const { sessions, finishHour, totalMinutes } = computeMetrics(
-    tasks,
+    scopedTasks,
     config,
     mode !== undefined && remaining !== undefined ? { mode, remaining } : undefined,
   )
@@ -105,6 +129,7 @@ const MetricsStrip = ({ mode, remaining }: { mode?: TimerMode; remaining?: numbe
 
   return (
     <section aria-label="Today" className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
+      {refreshButton}
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Today</p>
       {stats.map(s => (
         <div key={s.label} className="min-w-28">

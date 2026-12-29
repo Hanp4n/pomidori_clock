@@ -39,7 +39,7 @@ const Dashboard = () => {
               <TasksPanel selectedTaskId={selectedTaskId} selectTask={(id) => pomodoroRef.current?.selectTask(id)} />
             </div>
           </div>
-          <MetricsStrip mode={mode} remaining={remaining} />
+          <MetricsStrip mode={mode} remaining={remaining} selectedTaskId={selectedTaskId} />
         </div>
 
         <div className={section === 'metrics' ? 'contents' : 'hidden'}>
