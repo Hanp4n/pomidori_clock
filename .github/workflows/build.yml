@@ -53,7 +53,14 @@ jobs:
         run: sudo apt-get install -y rpm
 
       - name: Build Tauri app
-        run: npm run tauri build -- --bundles ${{ matrix.bundle }}
+        shell: bash
+        run: |
+          # A whitespace-only password secret means "no password"; the CLI would
+          # otherwise try to decrypt the unencrypted key with it and fail.
+          if [[ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD//[[:space:]]/}" ]]; then
+            unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          npm run tauri build -- --bundles ${{ matrix.bundle }}
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
