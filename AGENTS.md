@@ -19,3 +19,10 @@
 1. `npm run lint`
 2. `npm run build` (typechecks + bundles)
 3. `npm test`
+
+## Releases & Versioning (mandatory)
+- Before tagging, pushing or building any new release, every version file must point to the new version **first**. Never bump just one file or tag ahead of the code.
+- Always bump with `npm run version:bump -- <X.Y.Z>` (updates `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`). Do not edit these by hand; if a new version-bearing file is added to the project, update `scripts/bump-version.mjs` too.
+- The git tag must be `v<X.Y.Z>` and match the version in all files above — the release job fails if the tag, `package.json`, `tauri.conf.json` or `Cargo.toml` versions disagree.
+- Run lint/build/tests, commit the bump (`chore(release): vX.Y.Z`), then tag and push `master` and the tag together.
+- Follow the `version-release` skill for the full release checklist (updater signing secrets, first-install notes, `latest.json`).
