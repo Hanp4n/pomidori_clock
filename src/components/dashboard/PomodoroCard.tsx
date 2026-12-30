@@ -15,7 +15,7 @@ import { nextRoomPhase } from '@/context/social/social-status'
 import type { CoStudySessionView } from '@/context/social/SocialContext'
 import ParticipantsStrip from '@/components/social/ParticipantsStrip'
 import type { LocalPomodoroConfig, LocalTask } from '@/db/schema.sqlite'
-import { readTimerSnapshot, restoredRemaining, writeTimerSnapshot, type TimerMode, type TimerSnapshot } from './timer-snapshot'
+import { modeDurationChanged, readTimerSnapshot, remainingUntil, restoredRemaining, writeTimerSnapshot, type TimerMode, type TimerSnapshot } from './timer-snapshot'
 import finishedSound from '@/assets/audio/finished_pomodoro2.mp3'
 
 const DEFAULT_TIMES: Record<TimerMode, number> = {
@@ -145,6 +145,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   // clobber a session in progress.
   useEffect(() => {
     if (!config || config === lastAppliedConfig.current) return
+    const previousConfig = lastAppliedConfig.current
     lastAppliedConfig.current = config
 
     // While in a co-study room the shared clock owns the display; the personal
@@ -165,9 +166,13 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       }
     }
 
-    if (!running) {
-      setTotalSeconds(config[modeRef.current] * 60)
-      setRemaining(config[modeRef.current] * 60)
+    // Sync re-fetches the config row as a new object on every launch. Only a
+    // real edit to this mode's duration should reset a paused clock — never
+    // an identity-only refresh, which used to clobber the restored time.
+    const currentMode = modeRef.current
+    if (!running && modeDurationChanged(previousConfig, config, currentMode)) {
+      setTotalSeconds(config[currentMode] * 60)
+      setRemaining(config[currentMode] * 60)
     }
   }, [config, running, localUserId, setRunning, setRemaining, applyRestoredSnapshot, coStudySession])
 
@@ -353,7 +358,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       return
     }
     intervalRef.current = setInterval(() => {
-      setRemaining(Math.max(0, Math.round((endAt - Date.now()) / 1000)))
+      setRemaining(remainingUntil(endAt))
     }, 250)
     return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
   }, [running, endAt, setRemaining])

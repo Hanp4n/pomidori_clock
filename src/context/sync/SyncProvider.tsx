@@ -87,7 +87,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setStatus('syncing');
       try {
         for (const table of tables) {
-          await pullTable(table, localUserId);
+          const applied = await pullTable(table, localUserId);
+          // Only wake table consumers when rows actually landed locally.
+          // Marking unchanged tables on every startup pull re-ran config and
+          // timer effects and made the clock flicker between preset and
+          // restored time.
+          if (!applied) continue;
           setRemoteChanges(prev => [
             ...prev.filter(rc => rc.table !== table),
             { table, remoteSynced: false },

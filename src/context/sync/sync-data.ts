@@ -98,14 +98,14 @@ export async function pushTable(
 export async function pullTable(
   tableName: string,
   userId: string,
-): Promise<void> {
-  if (!db) return;
+): Promise<boolean> {
+  if (!db) return false;
   const conn = await db;
   const toLocal = getMapper(tableName, "remoteToLocal") as unknown as Mapper;
 
   const cursor = await readCursor(conn, tableName);
   const remote = await downloadOnlineRegistries(tableName, { since: cursor, userId });
-  if (remote.length === 0) return;
+  if (remote.length === 0) return false;
 
   const localRows: SyncableRegistry[] = [];
   for (let i = 0; i < remote.length; i += ID_CHUNK) {
@@ -139,6 +139,7 @@ export async function pullTable(
     cursor ?? "",
   );
   if (newest) await writeCursor(conn, tableName, newest);
+  return toApply.length > 0;
 }
 
 // ============================================================
