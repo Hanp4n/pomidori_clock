@@ -30,7 +30,7 @@ const Dashboard = () => {
         active={section}
         onNavigate={setSection}
       />
-      <main className={`mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-6 pb-24 sm:px-6 lg:pb-50 ${section === 'pomodoro' ? 'justify-center' : 'justify-start'}`}>
+      <main className={`mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-6 pb-36 sm:px-6 lg:pb-50 ${section === 'pomodoro' ? 'justify-center' : 'justify-start'}`}>
         {/* Keep the timer mounted while Metrics is visible so a running pomodoro keeps ticking. */}
         <div className={section === 'pomodoro' ? 'contents' : 'hidden'}>
           <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
