@@ -56,7 +56,7 @@ const computeMetrics = (
 const formatLength = (totalMinutes: number) =>
   totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m` : `${totalMinutes}m`
 
-const MetricsStrip = ({ mode, remaining, selectedTaskId }: { mode?: TimerMode; remaining?: number; selectedTaskId?: string | null } = {}) => {
+const MetricsStrip = ({ mode, remaining }: { mode?: TimerMode; remaining?: number } = {}) => {
   const { config: liveConfig } = usePomodoroConfig()
   const { filteredTasks, refreshTasks } = useTasks()
   // The projection depends on the wall clock, so refresh once a minute and
@@ -76,9 +76,8 @@ const MetricsStrip = ({ mode, remaining, selectedTaskId }: { mode?: TimerMode; r
 
   // Provider state, so settings edits and synced configs land without a reload.
   const config = liveConfig ?? DEFAULT_CONFIG
-  // A selected task wins; otherwise the category filter narrows the projection.
-  const selectedTask = filteredTasks.find(t => t.id === selectedTaskId && t.is_completed !== 1)
-  const scopedTasks = selectedTask ? [selectedTask] : filteredTasks
+  // The category filter narrows the projection; "All" uses every task.
+  const scopedTasks = filteredTasks
   const unfinished = scopedTasks.filter(t => t.is_completed !== 1)
 
   const refreshButton = (
