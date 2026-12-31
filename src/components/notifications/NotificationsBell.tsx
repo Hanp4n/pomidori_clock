@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Bell } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
@@ -7,9 +8,11 @@ import RequestsSection from '@/components/social/RequestsSection'
 const NotificationsBell = () => {
   const { requests } = useSocial()
   const count = requests.length
+  const [open, setOpen] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={next => { if (!next && dialogOpen) return; setOpen(next) }}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
@@ -32,7 +35,7 @@ const NotificationsBell = () => {
         <PopoverHeader>
           <PopoverTitle>Notifications</PopoverTitle>
         </PopoverHeader>
-        <RequestsSection compact />
+        <RequestsSection compact onDialogOpenChange={setDialogOpen} />
       </PopoverContent>
     </Popover>
   )
