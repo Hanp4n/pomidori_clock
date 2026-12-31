@@ -194,9 +194,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setUser(user);
       setLocalUserId(userID);
       // Restored users must leave 'loading' or the whole UI gates off.
-      // Guests have no keychain session; authenticated users start as
-      // 'pending' and refreshSession promotes them via SIGNED_IN (or the
-      // reconnect-on-reconnect effect if offline).
+      // Guests have no Supabase session; authenticated users start as
+      // 'pending' and refreshSession promotes them to 'authenticated'.
       if (user.is_guest) {
         setAuthStatus('guest');
         return;
