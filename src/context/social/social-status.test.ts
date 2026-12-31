@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFriendActive, isSessionLive, modeLabel, nextRoomPhase } from './social-status'
+import { isFriendActive, isSessionLive, leftCoStudySessions, modeLabel, nextRoomPhase } from './social-status'
 
 const NOW = 1_700_000_000_000
 
@@ -34,6 +34,24 @@ describe('isSessionLive', () => {
 
   it('is dead once the last participant leaves', () => {
     expect(isSessionLive({ participant_ids: [] })).toBe(false)
+  })
+})
+
+describe('leftCoStudySessions', () => {
+  const rooms = [
+    { id: 'live', participant_ids: ['b'], former_participant_ids: ['a'], created_at: '2026-01-01' },
+    { id: 'empty', participant_ids: [], former_participant_ids: ['a'], created_at: '2026-01-02' },
+    { id: 'current', participant_ids: ['a'], former_participant_ids: ['a'], created_at: '2026-01-03' },
+    { id: 'newer', participant_ids: ['b'], former_participant_ids: ['a'], created_at: '2026-01-04' },
+    { id: 'other', participant_ids: ['b'], former_participant_ids: ['c'], created_at: '2026-01-05' },
+  ]
+
+  it('keeps live rooms I left, newest first', () => {
+    expect(leftCoStudySessions(rooms, 'a').map(r => r.id)).toEqual(['newer', 'live'])
+  })
+
+  it('is empty without a user', () => {
+    expect(leftCoStudySessions(rooms, null)).toEqual([])
   })
 })
 

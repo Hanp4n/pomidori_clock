@@ -5,6 +5,7 @@ import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
 import { toast } from '@/hooks/use-toast'
 import { sendNativeNotification } from '@/lib/notifications'
 import { SocialContext, type CoStudyClockPatch, type CoStudySessionView, type CoStudyTimes, type FriendView, type SocialRequestView } from './SocialContext'
+import { leftCoStudySessions } from './social-status'
 import {
   acceptCoStudyInvite,
   acceptFriendRequest,
@@ -17,6 +18,7 @@ import {
   findUserByUsername,
   leaveCoStudySession,
   lookupUsername,
+  rejoinCoStudySession,
   sendFriendRequest as insertFriendRequest,
   updateCoStudyClock as updateCoStudyClockApi,
 } from './social-api'
@@ -65,6 +67,11 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const coStudySession = useMemo(
     () => (me ? sessions.find(session => session.participant_ids.includes(me)) ?? null : null),
     [sessions, me],
+  )
+
+  const leftSessions = useMemo(
+    () => leftCoStudySessions(sessions, enabled ? me : null),
+    [sessions, enabled, me],
   )
 
   const refresh = useCallback(async () => {
@@ -211,6 +218,11 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     void refresh()
   }, [me, coStudySession, refresh])
 
+  const rejoinCoStudy = useCallback(async (id: string) => {
+    await rejoinCoStudySession(id)
+    void refresh()
+  }, [refresh])
+
   const updateCoStudyClock = useCallback(async (patch: CoStudyClockPatch) => {
     if (!coStudySession) return
     await updateCoStudyClockApi(coStudySession.id, patch)
@@ -230,8 +242,10 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
       declineAllRequests,
       removeFriend,
       coStudySession: enabled ? coStudySession : null,
+      leftCoStudySessions: leftSessions,
       startCoStudy,
       leaveCoStudy,
+      rejoinCoStudy,
       updateCoStudyClock,
     }}>
       {children}

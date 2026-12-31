@@ -163,6 +163,7 @@ export type RemoteCoStudySession = {
   long_break_count: number;
   invited_ids: string[];
   participant_ids: string[];
+  former_participant_ids: string[];
   mode: 'focus_time' | 'short_break_time' | 'long_break_time';
   running: boolean;
   remaining: number;

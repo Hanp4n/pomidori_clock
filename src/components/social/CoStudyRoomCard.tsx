@@ -15,8 +15,9 @@ const formatTime = (seconds: number) => {
 
 /** Co-study entry point on the Social page; the shared clock itself lives on the Pomodoro view. */
 const CoStudyRoomCard = ({ onOpenTimer }: { onOpenTimer?: () => void } = {}) => {
-  const { coStudySession, leaveCoStudy } = useSocial()
+  const { coStudySession, leftCoStudySessions, leaveCoStudy, rejoinCoStudy } = useSocial()
   const [leaving, setLeaving] = useState(false)
+  const [joiningId, setJoiningId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [, setTick] = useState(0)
 
@@ -26,6 +27,18 @@ const CoStudyRoomCard = ({ onOpenTimer }: { onOpenTimer?: () => void } = {}) => 
     const id = setInterval(() => setTick(n => n + 1), 1000)
     return () => clearInterval(id)
   }, [running])
+
+  const rejoin = async (id: string) => {
+    setJoiningId(id)
+    setError(null)
+    try {
+      await rejoinCoStudy(id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setJoiningId(null)
+    }
+  }
 
   if (!coStudySession) {
     return (
@@ -37,6 +50,29 @@ const CoStudyRoomCard = ({ onOpenTimer }: { onOpenTimer?: () => void } = {}) => 
         <div className="mt-3">
           <NewCoStudyDialog />
         </div>
+        {leftCoStudySessions.length > 0 && (
+          <div className="mt-4 border-t border-border pt-3">
+            <h3 className="text-xs font-semibold text-foreground">Rooms you left</h3>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {leftCoStudySessions.map(session => (
+                <li key={session.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    {session.participantNames.join(', ') || session.creatorName}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={joiningId !== null}
+                    onClick={() => { void rejoin(session.id) }}
+                  >
+                    {joiningId === session.id ? 'Joining…' : 'Rejoin'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+          </div>
+        )}
       </div>
     )
   }

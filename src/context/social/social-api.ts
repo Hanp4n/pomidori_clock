@@ -191,6 +191,11 @@ export async function leaveCoStudySession(sessionId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+export async function rejoinCoStudySession(sessionId: string): Promise<void> {
+  const { error } = await db().rpc('rejoin_co_study', { p_session_id: sessionId })
+  if (error) throw new Error(error.message)
+}
+
 /** Shared-clock write: any participant may update it (RLS "participants control"). */
 export async function updateCoStudyClock(sessionId: string, patch: CoStudyClockPatch): Promise<void> {
   const now = new Date().toISOString()

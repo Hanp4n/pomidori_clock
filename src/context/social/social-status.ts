@@ -26,6 +26,21 @@ export function isSessionLive(session: { participant_ids: string[] }): boolean {
   return session.participant_ids.length > 0
 }
 
+/** Live rooms I was in and left, newest first. Dead rooms cannot be rejoined. */
+export function leftCoStudySessions<T extends {
+  participant_ids: string[]
+  former_participant_ids?: string[]
+  created_at: string
+}>(sessions: T[], me: string | null): T[] {
+  if (!me) return []
+  return sessions
+    .filter(session =>
+      isSessionLive(session)
+      && (session.former_participant_ids ?? []).includes(me)
+      && !session.participant_ids.includes(me))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+}
+
 /**
  * Next phase of a shared clock, derived only from the room row so every
  * participant computes the same result when a phase expires concurrently.

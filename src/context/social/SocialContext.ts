@@ -52,8 +52,11 @@ export interface SocialContextValue {
   removeFriend: (friendId: string) => Promise<void>
   /** The co-study room this user is currently inside, if any. */
   coStudySession: CoStudySessionView | null
+  /** Live rooms this user was in and left, newest first. */
+  leftCoStudySessions: CoStudySessionView[]
   startCoStudy: (friendIds: string[], times: CoStudyTimes) => Promise<void>
   leaveCoStudy: () => Promise<void>
+  rejoinCoStudy: (id: string) => Promise<void>
   /** Writes the shared clock (any participant may drive it). */
   updateCoStudyClock: (patch: CoStudyClockPatch) => Promise<void>
 }
