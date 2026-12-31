@@ -82,7 +82,7 @@ const Login = () => {
     try {
       setUser(user);
       setLocalUserId(user.id);
-      await refreshSession(user);
+      await refreshSession(user, { promptReauth: true });
       navigate('/app', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed.')

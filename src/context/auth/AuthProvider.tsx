@@ -6,11 +6,8 @@ import type { AuthContextValue, AuthStatus } from './AuthContext';
 import { AuthContext } from './AuthContext';
 import { useDb } from '../db/DbHook';
 import { createUser, updateUser } from '@/db/local-agnostic-operations';
-import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
-import { saveSession, getSession, clearSession, getSessionKey } from './session-keychain';
 import { ReconnectDialog } from '@/components/auth/ReconnectDialog';
 import { pauseTimerSnapshot } from '@/components/dashboard/timer-snapshot';
-import { isMobile } from '@/lib/platform';
 
 
 const GUEST_ID = '00000000-0000-0000-0000-000000000000';
@@ -153,12 +150,6 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (!user) {
         throw new Error('No account found with that email.')
       }
-      if (data.session) {
-        await saveSession(getSessionKey(user), {
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        });
-      }
 
       const newUser: LocalUser = {
         ...user,
@@ -262,13 +253,6 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (authError) throw authError;
       if (!authData.user) throw new Error('Supabase Auth did not return a user.');
 
-      if (authData.session) {
-        await saveSession(getSessionKey({ id: authData.user.id }), {
-          access_token: authData.session.access_token,
-          refresh_token: authData.session.refresh_token,
-        });
-      }
-
       const data = await waitForRemoteUser(authData.user.id);
       await ensureLocalUser({
         ...data,
@@ -281,88 +265,40 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }
 
-  async function reconnectOnlineSession() {
-    if (!db || !user) { return; }
-
-    const session = await getSession(getSessionKey(user));
-    if (!session) { return; }
-
-    const { error } = await supabase.auth.setSession({
-      access_token: session.access_token,
-      refresh_token: session.refresh_token,
-    });
-
-    if (error) {
-      console.error('Failed to restore session from keychain:', error);
-      await clearSession(getSessionKey(user));
-    }
-  }
-
   const handleReauth = async (password: string) => {
     if (!user?.email) return;
     await signInOnline(user.email, password);
     setNeedsReauth(false);
   };
 
-  async function refreshSession(userAuth: LocalUser | null = user) {
+  async function refreshSession(userAuth: LocalUser | null = user, options: { promptReauth?: boolean } = {}) {
     if (!userAuth) return;
+    const promptReauth = options.promptReauth ?? false;
+    const requireReauth = () => { if (promptReauth) setNeedsReauth(true); };
     try {
-      if (isMobile) {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
-          // Actively restore the user instead of relying on the
-          // INITIAL_SESSION listener, which may not fire on Android.
-          const signedUser = await fetchSignedUser(session.user.email ?? session.user.id);
-          if (signedUser) {
-            setUser(signedUser);
-            setLocalUserId(signedUser.id);
-            setStatus('authenticated');
-          }
-          return;
-        }
-        setNeedsReauth(true);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) {
+        requireReauth();
         return;
       }
 
-      const session = await getSession(getSessionKey(userAuth));
-      console.log("restoring session with:", session)
-
-      if (!session || !session.refresh_token) {
-        setNeedsReauth(true);
+      // One stored Supabase session can only restore the account it belongs to.
+      if (userAuth.email && session.user.email && userAuth.email.toLowerCase() !== session.user.email.toLowerCase()) {
+        requireReauth();
         return;
       }
 
-      // setSession restores the session and, via the auth state listener in
-      // AuthProvider (SIGNED_IN / TOKEN_REFRESHED), handles persisting the
-      // rotated tokens and flipping authStatus to 'authenticated'.
-      const { error } = await supabase.auth.setSession({
-        access_token: session.access_token,
-        refresh_token: session.refresh_token,
-      });
-
-      if (error) {
-        const isTokenInvalid =
-          error instanceof AuthApiError ||
-          error instanceof AuthSessionMissingError;
-        if (isTokenInvalid) {
-          console.error('Stored session is no longer valid:', error);
-          await clearSession(getSessionKey(userAuth));
-          setNeedsReauth(true);
-        } else if (error instanceof AuthRetryableFetchError) {
-          console.error('Transient failure restoring session, will retry on next reconnect:', error);
-        } else {
-          console.error('Failed to restore session from keychain:', error);
-          setNeedsReauth(true);
-        }
+      const signedUser = await fetchSignedUser(session.user.email ?? session.user.id);
+      if (!signedUser) {
+        requireReauth();
+        return;
       }
+      setUser(signedUser);
+      setLocalUserId(signedUser.id);
+      setStatus('authenticated');
     } catch (err) {
       console.error('Restoring session threw unexpectedly:', err);
-      try {
-        await clearSession(getSessionKey(userAuth));
-      } catch {
-        // Ignore keychain cleanup failures; the reauth dialog must still open.
-      }
-      setNeedsReauth(true);
+      requireReauth();
     }
   }
 
@@ -384,15 +320,6 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           is_guest: 0,
           created_at: session.user.created_at,
         };
-        try {
-          await saveSession(getSessionKey(newUser), {
-            access_token: session.access_token,
-            refresh_token: session.refresh_token,
-          });
-        } catch (err) {
-          console.error('Failed to save session to keychain:', err);
-        }
-
         // Only point AppState at this user if they exist locally already.
         // On first sign-in SIGNED_IN fires before fetchSignedUser inserts the
         // row, and updating here would violate the FK on active_user_id.
@@ -426,7 +353,6 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     signUpOnline,
     signInOnline,
     signInOffline,
-    reconnectOnlineSession,
     refreshSession,
     signInAsAGuest,
     exit,

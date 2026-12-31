@@ -22,8 +22,7 @@ export interface AuthContextValue {
   signUpOnline: (email: string, username: string, password?: string) => Promise<void>;
   signInOnline: (email:string, password: string) => Promise<void>;
   signInOffline: (email: string) => Promise<void>;
-  reconnectOnlineSession: () => Promise<void>;
-  refreshSession: (user?: LocalUser | null) => Promise<void>
+  refreshSession: (user?: LocalUser | null, options?: { promptReauth?: boolean }) => Promise<void>
   fetchUsers: () => Promise<LocalUser[] | undefined>;
   fetchSignedUser: (email: string) => Promise<LocalUser | undefined>
 }
