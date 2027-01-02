@@ -68,6 +68,12 @@ pub fn run() {
             sql: include_str!("../../src/db/migrations/sqlite/pomidori_clock_local_v11.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 12,
+            description: "add_pomodoro_presets",
+            sql: include_str!("../../src/db/migrations/sqlite/pomidori_clock_local_v12.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
     //println!("Running Tauri application with SQL migrations...");
     #[allow(unused_mut)]

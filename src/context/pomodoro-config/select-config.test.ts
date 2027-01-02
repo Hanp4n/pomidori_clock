@@ -13,6 +13,8 @@ const row = (overrides: Partial<LocalPomodoroConfig>): LocalPomodoroConfig => ({
   break_auto: 0,
   sound_enabled: 1,
   restart_on_task_switch: 0,
+  presets: '[]',
+  active_preset_id: null,
   created_at: '2026-01-01T00:00:00.000Z',
   updated_at: '2026-01-01T00:00:00.000Z',
   deleted_at: null,

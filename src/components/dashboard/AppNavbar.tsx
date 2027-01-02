@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/auth/AuthHook'
 import { useIsOnline } from '@/context/connectivity/ConnectivityHook'
 import PomodoroSettingsForm from './PomodoroSettingsForm'
+import PomodoroPresetsDialog from './PomodoroPresetsDialog'
 
 export type AppSection = 'pomodoro' | 'metrics' | 'social'
 
@@ -26,6 +27,11 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
   const isOnline = useIsOnline()
   const { dark, toggle: toggleTheme } = useTheme()
   const [configOpen, setConfigOpen] = useState(false)
+  const [presetsDialog, setPresetsDialog] = useState({ open: false, startInCreate: false })
+  const openPresets = (mode: 'manage' | 'create') => {
+    setConfigOpen(false)
+    setPresetsDialog({ open: true, startInCreate: mode === 'create' })
+  }
   const updater = useUpdater({ pauseTimer })
   const pendingUpdate = updater.update
   const showUpdateButton =
@@ -184,7 +190,7 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
                   {dark ? <Sun data-icon="inline-start" /> : <Moon data-icon="inline-start" />}
                   {dark ? 'Light mode' : 'Dark mode'}
                 </Button>
-                <PomodoroSettingsForm />
+                <PomodoroSettingsForm onOpenPresets={openPresets} />
                 {updater.supported && (
                   <>
                     <div className="-mx-1 h-px bg-border" aria-hidden="true" />
@@ -214,6 +220,12 @@ const AppNavbar = ({ running = false, pauseTimer, active = 'pomodoro', onNavigat
         onUpdate={() => { void updater.startUpdate() }}
         onRestart={() => { void updater.restart() }}
         onRetry={updater.retry}
+      />
+
+      <PomodoroPresetsDialog
+        open={presetsDialog.open}
+        startInCreate={presetsDialog.startInCreate}
+        onOpenChange={open => setPresetsDialog(prev => ({ ...prev, open }))}
       />
 
       {/* Mobile bottom navigation */}

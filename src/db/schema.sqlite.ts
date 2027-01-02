@@ -25,6 +25,8 @@ export type LocalPomodoroConfig = {
   break_auto: 1 | 0;
   sound_enabled: 1 | 0;
   restart_on_task_switch: 1 | 0;
+  presets: string;
+  active_preset_id: string | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -42,6 +44,8 @@ export type NewLocalPomodoroConfig = {
   break_auto?: 1 | 0;
   sound_enabled?: 1 | 0;
   restart_on_task_switch?: 1 | 0;
+  presets?: string;
+  active_preset_id?: string | null;
   created_at?: string;
   updated_at?: string;
   deleted_at?: string | null;

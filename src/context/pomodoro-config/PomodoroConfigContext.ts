@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import type { LocalPomodoroConfig } from "@/db/schema.sqlite";
+import type { PomodoroPreset, PomodoroPresetInput } from "./presets";
 
 export type NewPomodoroConfigInput = {
   focus_time?: number;
@@ -14,10 +15,17 @@ export type NewPomodoroConfigInput = {
 
 export interface PomodoroConfigContextValue {
   config: LocalPomodoroConfig | null;
+  presets: PomodoroPreset[];
+  activePresetId: string | null;
+  activePreset: PomodoroPreset | null;
   refreshConfig: () => Promise<LocalPomodoroConfig | null>;
   addConfig: (input: NewPomodoroConfigInput) => Promise<void>;
   updateConfig: (input: NewPomodoroConfigInput) => Promise<void>;
   deleteConfig: () => Promise<void>;
+  createPreset: (input: PomodoroPresetInput) => Promise<void>;
+  updatePreset: (id: string, input: PomodoroPresetInput) => Promise<void>;
+  deletePreset: (id: string) => Promise<void>;
+  activatePreset: (id: string) => Promise<void>;
 }
 
 export const PomodoroConfigContext = createContext<PomodoroConfigContextValue | null>(null);

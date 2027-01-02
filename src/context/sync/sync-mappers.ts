@@ -149,6 +149,8 @@ export function pomodoroConfigLocalToRemote(
     created_at: local.created_at,
     updated_at: local.updated_at,
     restart_on_task_switch: Boolean(local.restart_on_task_switch),
+    presets: local.presets,
+    active_preset_id: local.active_preset_id ?? null,
     deleted_at: local.deleted_at ?? null,
   };
 }
@@ -167,6 +169,8 @@ export function pomodoroConfigRemoteToLocal(
     focus_auto: remote.focus_auto ? 1 : 0,
     break_auto: remote.break_auto ? 1 : 0,
     sound_enabled: remote.sound_enabled ? 1 : 0,
+    presets: remote.presets ?? '[]',
+    active_preset_id: remote.active_preset_id ?? null,
     created_at: remote.created_at,
     updated_at: remote.updated_at,
     deleted_at: remote.deleted_at ?? null,

@@ -7,8 +7,20 @@ import { createPomodoroConfig as createConfigOp, updatePomodoroConfig as updateC
 import { notifyLocalChange } from '../sync/sync-bus';
 import { PomodoroConfigContext, type NewPomodoroConfigInput } from './PomodoroConfigContext';
 import { pickConfigRow } from './select-config';
+import {
+  addPreset as addPresetToList,
+  deletePreset as deletePresetFromList,
+  ensurePresets,
+  findActivePreset,
+  makePreset,
+  parsePresets,
+  presetTimes,
+  serializePresets,
+  updatePreset as updatePresetInList,
+  type PomodoroPresetInput,
+} from './presets';
 
-const CONFIG_COLUMNS = 'id, user_id, focus_time, short_break_time, long_break_time, long_break_count, focus_auto, break_auto, sound_enabled, restart_on_task_switch, created_at, updated_at, deleted_at, is_synced';
+const CONFIG_COLUMNS = 'id, user_id, focus_time, short_break_time, long_break_time, long_break_count, focus_auto, break_auto, sound_enabled, restart_on_task_switch, presets, active_preset_id, created_at, updated_at, deleted_at, is_synced';
 
 export function PomodoroConfigProvider({ children }: { children: React.ReactNode }) {
   const db = useDb();
@@ -47,11 +59,40 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
     return collapseConfigRows(rows);
   }, [db, user, collapseConfigRows]);
 
+  const persistUpdated = useCallback(async (updated: LocalPomodoroConfig) => {
+    if (!db) { console.error('update skipped: db unavailable'); return; }
+    const { sql, values } = updateConfigOp(updated);
+    await db.execute(sql, values);
+    notifyLocalChange("PomodoroConfig");
+    setConfig(updated);
+  }, [db]);
+
+  // Legacy rows have no presets yet. Seed one from their current timer values
+  // and keep the active pointer valid so consumers can always show a name.
+  const normalizeConfig = useCallback(async (row: LocalPomodoroConfig): Promise<LocalPomodoroConfig> => {
+    const state = ensurePresets(row);
+    if (!state.changed) return row;
+    const updated: LocalPomodoroConfig = {
+      ...row,
+      presets: serializePresets(state.presets),
+      active_preset_id: state.activePresetId,
+      updated_at: new Date().toISOString(),
+      is_synced: 0,
+    };
+    await persistUpdated(updated);
+    return updated;
+  }, [persistUpdated]);
+
   const refreshConfig = useCallback(async (): Promise<LocalPomodoroConfig | null> => {
     const fetched = await fetchConfig();
-    setConfig(fetched);
-    return fetched;
-  }, [fetchConfig]);
+    if (!fetched) {
+      setConfig(null);
+      return null;
+    }
+    const normalized = await normalizeConfig(fetched);
+    setConfig(normalized);
+    return normalized;
+  }, [fetchConfig, normalizeConfig]);
 
   const addConfig = useCallback(async (input: NewPomodoroConfigInput) => {
     if (!db) { console.error('addConfig skipped: db unavailable'); return; }
@@ -61,17 +102,23 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
     // created_at as "edited by the user", and a millisecond write skew is not
     // an edit.
     const now = new Date().toISOString();
-    const newConfig: LocalPomodoroConfig = {
-      id: crypto.randomUUID(),
-      user_id: localUserId,
+    const times = {
       focus_time: input.focus_time ?? 52,
       short_break_time: input.short_break_time ?? 17,
       long_break_time: input.long_break_time ?? 20,
       long_break_count: input.long_break_count ?? 4,
+    };
+    const preset = makePreset({ name: 'Default', ...times });
+    const newConfig: LocalPomodoroConfig = {
+      id: crypto.randomUUID(),
+      user_id: localUserId,
+      ...times,
       focus_auto: input.focus_auto ?? 0,
       break_auto: input.break_auto ?? 0,
       sound_enabled: input.sound_enabled ?? 1,
       restart_on_task_switch: input.restart_on_task_switch ?? 1,
+      presets: serializePresets([preset]),
+      active_preset_id: preset.id,
       created_at: now,
       updated_at: now,
       deleted_at: null,
@@ -103,12 +150,74 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
       is_synced: 0,
     };
 
-    const { sql, values } = updateConfigOp(updated);
-    await db.execute(sql, values);
-    notifyLocalChange("PomodoroConfig");
+    await persistUpdated(updated);
+  }, [db, config, persistUpdated]);
 
-    setConfig(updated);
-  }, [db, config]);
+  const createPreset = useCallback(async (input: PomodoroPresetInput) => {
+    if (!config) return;
+    const state = ensurePresets(config);
+    const { presets: nextPresets, preset } = addPresetToList(state.presets, input);
+    const updated: LocalPomodoroConfig = {
+      ...config,
+      ...presetTimes(preset),
+      presets: serializePresets(nextPresets),
+      active_preset_id: preset.id,
+      updated_at: new Date().toISOString(),
+      is_synced: 0,
+    };
+    await persistUpdated(updated);
+  }, [config, persistUpdated]);
+
+  const updatePreset = useCallback(async (id: string, input: PomodoroPresetInput) => {
+    if (!config) return;
+    const state = ensurePresets(config);
+    if (!state.presets.some(preset => preset.id === id)) return;
+    const nextPresets = updatePresetInList(state.presets, id, input);
+    const updatedPreset = nextPresets.find(preset => preset.id === id)!;
+    const updated: LocalPomodoroConfig = {
+      ...config,
+      ...(state.activePresetId === id ? presetTimes(updatedPreset) : {}),
+      presets: serializePresets(nextPresets),
+      active_preset_id: state.activePresetId,
+      updated_at: new Date().toISOString(),
+      is_synced: 0,
+    };
+    await persistUpdated(updated);
+  }, [config, persistUpdated]);
+
+  const deletePreset = useCallback(async (id: string) => {
+    if (!config) return;
+    const state = ensurePresets(config);
+    const result = deletePresetFromList(state.presets, state.activePresetId, id);
+    if (result.presets === state.presets) return;
+    const active = findActivePreset(result.presets, result.activePresetId)!;
+    const updated: LocalPomodoroConfig = {
+      ...config,
+      ...presetTimes(active),
+      presets: serializePresets(result.presets),
+      active_preset_id: result.activePresetId,
+      updated_at: new Date().toISOString(),
+      is_synced: 0,
+    };
+    await persistUpdated(updated);
+  }, [config, persistUpdated]);
+
+  const activatePreset = useCallback(async (id: string) => {
+    if (!config) return;
+    const state = ensurePresets(config);
+    const target = state.presets.find(preset => preset.id === id);
+    if (!target) return;
+    if (!state.changed && state.activePresetId === id) return;
+    const updated: LocalPomodoroConfig = {
+      ...config,
+      ...presetTimes(target),
+      presets: serializePresets(state.presets),
+      active_preset_id: id,
+      updated_at: new Date().toISOString(),
+      is_synced: 0,
+    };
+    await persistUpdated(updated);
+  }, [config, persistUpdated]);
 
   const deleteConfig = useCallback(async () => {
     if (!db) { console.error('deleteConfig skipped: db unavailable'); return; }
@@ -144,14 +253,17 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
         const fetched = await fetchConfig();
         if (cancelled) return;
         if (!fetched) await addConfig({});
-        else setConfig(fetched);
+        else {
+          const normalized = await normalizeConfig(fetched);
+          if (!cancelled) setConfig(normalized);
+        }
       } catch (err) {
         console.error('Failed to load pomodoro config:', err);
       }
     };
     load();
     return () => { cancelled = true; };
-  }, [db, user, authStatus, fetchConfig, addConfig, sync]);
+  }, [db, user, authStatus, fetchConfig, addConfig, normalizeConfig, sync]);
 
   useEffect(() => {
     const configRemoteChanges = remoteChanges.find(remoteChange => remoteChange.table === "PomodoroConfig") ?? null;
@@ -169,8 +281,24 @@ export function PomodoroConfigProvider({ children }: { children: React.ReactNode
     }
   }, [remoteChanges, db, notifyRemoteChange, setRemoteChanges, refreshConfig, addConfig]);
 
+  const presets = parsePresets(config?.presets);
+  const activePreset = findActivePreset(presets, config?.active_preset_id ?? null);
+
   return (
-    <PomodoroConfigContext.Provider value={{ config, refreshConfig, addConfig, updateConfig, deleteConfig }}>
+    <PomodoroConfigContext.Provider value={{
+      config,
+      presets,
+      activePresetId: activePreset?.id ?? null,
+      activePreset,
+      refreshConfig,
+      addConfig,
+      updateConfig,
+      deleteConfig,
+      createPreset,
+      updatePreset,
+      deletePreset,
+      activatePreset,
+    }}>
       {children}
     </PomodoroConfigContext.Provider>
   );

@@ -23,6 +23,8 @@ export type RemotePomodoroConfig = {
   break_auto: number;
   sound_enabled: number;
   restart_on_task_switch: boolean;
+  presets: string;
+  active_preset_id: string | null;
   deleted_at: string | null;
 };
 export type NewRemotePomodoroConfig = {
@@ -36,6 +38,8 @@ export type NewRemotePomodoroConfig = {
   break_auto: number;
   sound_enabled: number;
   restart_on_task_switch: boolean;
+  presets: string;
+  active_preset_id: string | null;
   created_at: string;
   updated_at: string;
 };
