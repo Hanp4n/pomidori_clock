@@ -16,7 +16,7 @@ import {
 
 const Login = () => {
   const navigate = useNavigate()
-  const { signInAsAGuest, signInOnline, fetchUsers, refreshSession, setUser, setLocalUserId } = useAuth()
+  const { signInAsAGuest, signInOnline, fetchUsers, refreshSession, setUser, setLocalUserId, status } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -97,6 +97,12 @@ const Login = () => {
       navigate("/offline", {replace: true});
     }
   }, [isOnline, navigate])
+
+  useEffect(() => {
+    if (status === 'guest' || status === 'authenticated' || status === 'pending') {
+      navigate('/app', { replace: true })
+    }
+  }, [status, navigate])
   
 
   return (

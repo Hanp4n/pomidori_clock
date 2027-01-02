@@ -28,6 +28,11 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return await db.select(`SELECT ${USER_COLUMNS} FROM "User" ORDER BY created_at DESC`) as LocalUser[];
   }
 
+  async function persistActiveUser(userId: string) {
+    if (!db) return;
+    await db.execute(`UPDATE "AppState" SET active_user_id = $1 WHERE id = 1`, [userId]);
+  }
+
   async function fetchSignedUser(email: string) {
     if (!db) return;
     const existing = (await db.select(`SELECT ${USER_COLUMNS} FROM "User" WHERE email = $1 LIMIT 1`, [email.trim()])) as LocalUser[];
@@ -156,6 +161,7 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         is_guest: 0
       }
 
+      await persistActiveUser(newUser.id);
       setStatus('authenticated');
       setLocalUserId(newUser.id);
       setUser(newUser);
@@ -176,6 +182,7 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         throw new Error('No account found with that email.');
       }
 
+      await persistActiveUser(localUser.id);
       setStatus('pending');
       setLocalUserId(localUser.id);
       setUser(localUser);
@@ -202,7 +209,7 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       // Persist like the SIGNED_IN listener does for online users, so the
       // AppState-based restore picks the guest back up on next launch.
-      await db.execute(`UPDATE "AppState" SET active_user_id = $1 WHERE id = 1`, [guestUser.id]);
+      await persistActiveUser(guestUser.id);
 
       setStatus('guest');
       setLocalUserId(guestUser.id);
@@ -293,6 +300,7 @@ const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         requireReauth();
         return;
       }
+      await persistActiveUser(signedUser.id);
       setUser(signedUser);
       setLocalUserId(signedUser.id);
       setStatus('authenticated');
