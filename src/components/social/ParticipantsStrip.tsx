@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useSocial } from '@/context/social/SocialHook'
+import CoStudySettingsPopover from './CoStudySettingsPopover'
 
 /** Co-Study badge, participant avatars and Leave, shown inside the timer card. */
 const ParticipantsStrip = () => {
@@ -29,9 +30,12 @@ const ParticipantsStrip = () => {
           {coStudySession.participant_ids.length} {coStudySession.participant_ids.length === 1 ? 'participant' : 'participants'}
         </span>
       </div>
-      <Button variant="ghost" size="xs" onClick={() => { void leaveCoStudy() }}>
-        Leave
-      </Button>
+      <div className="flex items-center gap-1">
+        <CoStudySettingsPopover />
+        <Button variant="ghost" size="xs" onClick={() => { void leaveCoStudy() }}>
+          Leave
+        </Button>
+      </div>
     </div>
   )
 }

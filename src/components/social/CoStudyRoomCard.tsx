@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { useSocial } from '@/context/social/SocialHook'
 import { restoredRemaining, type TimerMode } from '@/components/dashboard/timer-snapshot'
 import NewCoStudyDialog from './NewCoStudyDialog'
+import CoStudySettingsPopover from './CoStudySettingsPopover'
 
 const phaseLabel = (mode: TimerMode) =>
   mode === 'focus_time' ? 'Focus' : mode === 'short_break_time' ? 'Short break' : 'Long break'
@@ -106,9 +107,12 @@ const CoStudyRoomCard = ({ onOpenTimer }: { onOpenTimer?: () => void } = {}) => 
             {names || `${coStudySession.participant_ids.length} ${coStudySession.participant_ids.length === 1 ? 'participant' : 'participants'}`}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => { void leave() }} disabled={leaving}>
-          {leaving ? 'Leaving…' : 'Leave'}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <CoStudySettingsPopover />
+          <Button variant="outline" size="sm" onClick={() => { void leave() }} disabled={leaving}>
+            {leaving ? 'Leaving…' : 'Leave'}
+          </Button>
+        </div>
       </div>
       <div className="mt-3 flex items-baseline gap-2">
         <span className="text-2xl font-bold tabular-nums tracking-tight text-foreground">

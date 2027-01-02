@@ -59,6 +59,8 @@ export interface SocialContextValue {
   rejoinCoStudy: (id: string) => Promise<void>
   /** Writes the shared clock (any participant may drive it). */
   updateCoStudyClock: (patch: CoStudyClockPatch) => Promise<void>
+  /** Edits the room's phase durations; resets the clock if the current phase changed. */
+  updateCoStudySettings: (times: CoStudyTimes) => Promise<void>
 }
 
 export const SocialContext = createContext<SocialContextValue | null>(null)

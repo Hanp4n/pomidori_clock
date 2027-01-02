@@ -1,7 +1,7 @@
 import { supabase } from '@/db/supabase'
 import type { RemoteRequest } from '@/db/schema.postgres'
 import type { CoStudyClockPatch, CoStudySessionView, CoStudyTimes, FriendView, SocialRequestView } from './SocialContext'
-import type { FriendTimer } from './social-status'
+import { coStudySettingsPatch, type FriendTimer } from './social-status'
 
 const db = () => supabase.schema('pomidori_clock')
 
@@ -202,6 +202,15 @@ export async function updateCoStudyClock(sessionId: string, patch: CoStudyClockP
   const { error } = await db()
     .from('CoStudySession')
     .update({ ...patch, saved_at: now, updated_at: now })
+    .eq('id', sessionId)
+  if (error) throw new Error(error.message)
+}
+
+/** Room duration edit; clock fields only change when the current phase's duration does. */
+export async function updateCoStudySettings(sessionId: string, session: CoStudySessionView, times: CoStudyTimes): Promise<void> {
+  const { error } = await db()
+    .from('CoStudySession')
+    .update(coStudySettingsPatch(session, times, new Date().toISOString()))
     .eq('id', sessionId)
   if (error) throw new Error(error.message)
 }

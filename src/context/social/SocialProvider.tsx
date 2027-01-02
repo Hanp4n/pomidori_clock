@@ -21,6 +21,7 @@ import {
   rejoinCoStudySession,
   sendFriendRequest as insertFriendRequest,
   updateCoStudyClock as updateCoStudyClockApi,
+  updateCoStudySettings as updateCoStudySettingsApi,
 } from './social-api'
 
 const notify = (title: string, description: string) => {
@@ -228,6 +229,11 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     await updateCoStudyClockApi(coStudySession.id, patch)
   }, [coStudySession])
 
+  const updateCoStudySettings = useCallback(async (times: CoStudyTimes) => {
+    if (!coStudySession) return
+    await updateCoStudySettingsApi(coStudySession.id, coStudySession, times)
+  }, [coStudySession])
+
   return (
     <SocialContext.Provider value={{
       friends: enabled ? friends : [],
@@ -247,6 +253,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
       leaveCoStudy,
       rejoinCoStudy,
       updateCoStudyClock,
+      updateCoStudySettings,
     }}>
       {children}
     </SocialContext.Provider>

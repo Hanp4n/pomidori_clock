@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFriendActive, isSessionLive, leftCoStudySessions, modeLabel, nextRoomPhase } from './social-status'
+import { coStudySettingsPatch, isFriendActive, isSessionLive, leftCoStudySessions, modeLabel, nextRoomPhase } from './social-status'
 
 const NOW = 1_700_000_000_000
 
@@ -67,5 +67,19 @@ describe('nextRoomPhase', () => {
   it('goes break -> focus without touching the streak', () => {
     expect(nextRoomPhase({ mode: 'short_break_time', focusStreak: 2, longBreakCount: 4 })).toEqual({ mode: 'focus_time', focusStreak: 2 })
     expect(nextRoomPhase({ mode: 'long_break_time', focusStreak: 0, longBreakCount: 4 })).toEqual({ mode: 'focus_time', focusStreak: 0 })
+  })
+})
+
+describe('coStudySettingsPatch', () => {
+  const session = { mode: 'focus_time' as const, focus_time: 2700, short_break_time: 300, long_break_time: 900 }
+  const times = { focus_time: 3000, short_break_time: 300, long_break_time: 900, long_break_count: 4 }
+
+  it('restarts the current phase when its duration changes', () => {
+    expect(coStudySettingsPatch(session, times, 'now')).toEqual({ ...times, remaining: 3000, saved_at: 'now', updated_at: 'now' })
+  })
+
+  it('leaves the clock alone when only another phase changes', () => {
+    const edited = { ...times, focus_time: 2700, short_break_time: 600 }
+    expect(coStudySettingsPatch(session, edited, 'now')).toEqual({ ...edited, updated_at: 'now' })
   })
 })

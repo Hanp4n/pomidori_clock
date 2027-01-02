@@ -45,6 +45,23 @@ export function leftCoStudySessions<T extends {
  * Next phase of a shared clock, derived only from the room row so every
  * participant computes the same result when a phase expires concurrently.
  */
+/**
+ * Row patch for editing room durations. Changing the current phase's duration
+ * restarts that phase from the new length; other edits leave the clock alone.
+ */
+export function coStudySettingsPatch(
+  session: { mode: TimerMode; focus_time: number; short_break_time: number; long_break_time: number },
+  times: { focus_time: number; short_break_time: number; long_break_time: number; long_break_count: number },
+  now: string,
+) {
+  const resetClock = times[session.mode] !== session[session.mode]
+  return {
+    ...times,
+    ...(resetClock ? { remaining: times[session.mode], saved_at: now } : {}),
+    updated_at: now,
+  }
+}
+
 export function nextRoomPhase(input: { mode: TimerMode; focusStreak: number; longBreakCount: number }): {
   mode: TimerMode
   focusStreak: number
