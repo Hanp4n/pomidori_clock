@@ -15,7 +15,7 @@ import { nextRoomPhase } from '@/context/social/social-status'
 import type { CoStudySessionView } from '@/context/social/SocialContext'
 import ParticipantsStrip from '@/components/social/ParticipantsStrip'
 import type { LocalPomodoroConfig, LocalTask } from '@/db/schema.sqlite'
-import { modeDurationChanged, readTimerSnapshot, remainingUntil, restoredRemaining, writeTimerSnapshot, type TimerMode, type TimerSnapshot } from './timer-snapshot'
+import { modeDurationChanged, phaseExpired, phaseFinishedMessage, readTimerSnapshot, remainingUntil, restoredRemaining, writeTimerSnapshot, type TimerMode, type TimerSnapshot } from './timer-snapshot'
 import finishedSound from '@/assets/audio/finished_pomodoro2.mp3'
 
 const DEFAULT_TIMES: Record<TimerMode, number> = {
@@ -227,6 +227,32 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     applyRemoteTimer()
   }, [remoteChanges, db, config, localUserId, notifyRemoteChange, setRemoteChanges, applyRestoredSnapshot, coStudySession])
 
+  // Background writer only — fire-and-forget, never blocks the mode transition.
+  const logSession = useCallback((type: 'focus' | 'short_break' | 'long_break', startedAt: string, completed = false) => {
+    if (!db || !localUserId) return
+    const endedAt = new Date().toISOString()
+    const duration = Math.max(0, Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000))
+    db.execute(
+      `INSERT INTO "PomodoroSession" ("id", "user_id", "task_id", "type", "duration", "started_at", "ended_at", "completed", "updated_at", "is_synced")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7, 0)`,
+      [crypto.randomUUID(), localUserId, activeSelectedTaskId, type, duration, startedAt, endedAt, completed ? 1 : 0],
+    ).then(() => {
+      notifyLocalChange('PomodoroSession')
+      if (type === 'focus' && activeSelectedTaskId) incrementTaskPomodoros(activeSelectedTaskId)
+    }).catch(console.error)
+  }, [db, localUserId, activeSelectedTaskId, incrementTaskPomodoros])
+
+  // Marks a finished phase so both the local tick and a shared-clock transition
+  // can notice the expiry without ringing/notifying twice.
+  const completedPhaseKeyRef = useRef<string | null>(null)
+  const announcePhaseFinished = useCallback((finishedMode: TimerMode, phaseKey: string) => {
+    if (completedPhaseKeyRef.current === phaseKey) return false
+    completedPhaseKeyRef.current = phaseKey
+    new Audio(finishedSound).play()
+    sendNativeNotification(phaseFinishedMessage(finishedMode))
+    return true
+  }, [])
+
   // The shared clock is the source of truth while in a room: every change it
   // pushes is applied exactly like a cross-device restore, with room durations.
   // Keyed on updated_at so an unchanged row never re-applies.
@@ -236,6 +262,16 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
     const key = `${coStudySession.updated_at}|${coStudySession.mode}|${coStudySession.remaining}|${coStudySession.running}|${coStudySession.saved_at}`
     if (lastRoomKeyRef.current === key) return
     lastRoomKeyRef.current = key
+    // Another participant can advance the shared clock before our 250ms tick
+    // sees 0: finish the elapsed phase locally (log, sound, notification) first.
+    if (phaseExpired(running, endAt)) {
+      const phaseKey = `${mode}|${endAt}`
+      if (announcePhaseFinished(mode, phaseKey) && sessionStartRef.current) {
+        const startedAt = sessionStartRef.current
+        sessionStartRef.current = null
+        logSession(mode === 'focus_time' ? 'focus' : mode === 'short_break_time' ? 'short_break' : 'long_break', startedAt, true)
+      }
+    }
     applyRestoredSnapshot({
       mode: coStudySession.mode,
       remaining: coStudySession.remaining,
@@ -243,7 +279,7 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       savedAt: Date.parse(coStudySession.saved_at),
       taskId: activeSelectedTaskId,
     }, coStudySession)
-  }, [coStudySession, applyRestoredSnapshot, activeSelectedTaskId])
+  }, [coStudySession, applyRestoredSnapshot, activeSelectedTaskId, running, endAt, mode, announcePhaseFinished, logSession])
 
   // Entering a room freezes the personal timer where it is (once); leaving
   // restores that same paused position. While in a room the personal
@@ -271,21 +307,6 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
       if (saved) applyRestoredSnapshot(saved)
     }
   }, [coStudySession, running, mode, remaining, activeSelectedTaskId, localUserId, setRunning, savePersonalTimerState, applyRestoredSnapshot])
-
-  // Background writer only — fire-and-forget, never blocks the mode transition.
-  const logSession = useCallback((type: 'focus' | 'short_break' | 'long_break', startedAt: string, completed = false) => {
-    if (!db || !localUserId) return
-    const endedAt = new Date().toISOString()
-    const duration = Math.max(0, Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000))
-    db.execute(
-      `INSERT INTO "PomodoroSession" ("id", "user_id", "task_id", "type", "duration", "started_at", "ended_at", "completed", "updated_at", "is_synced")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7, 0)`,
-      [crypto.randomUUID(), localUserId, activeSelectedTaskId, type, duration, startedAt, endedAt, completed ? 1 : 0],
-    ).then(() => {
-      notifyLocalChange('PomodoroSession')
-      if (type === 'focus' && activeSelectedTaskId) incrementTaskPomodoros(activeSelectedTaskId)
-    }).catch(console.error)
-  }, [db, localUserId, activeSelectedTaskId, incrementTaskPomodoros])
 
   // Closes the current session and switches modes. Fully synchronous: the session
   // is closed before any async work starts, so rapid skips/expiries can't
@@ -367,11 +388,9 @@ const PomodoroCard = forwardRef<PomodoroCardHandle, PomodoroCardProps>(({ runnin
   useEffect(() => {
     if (!running || remaining !== 0) return
     if (intervalRef.current) clearInterval(intervalRef.current)
-    new Audio(finishedSound).play()
-    const label = mode === 'focus_time' ? 'Focus session' : mode === 'short_break_time' ? 'Short break' : 'Long break'
-    sendNativeNotification(`${label} finished!`)
+    if (!announcePhaseFinished(mode, `${mode}|${endAt}`)) return
     finishSessionRef.current(undefined, true)
-  }, [remaining, running, mode])
+  }, [remaining, running, mode, endAt, announcePhaseFinished])
 
   const durationFor = (m: TimerMode) =>
     coStudySession

@@ -65,6 +65,17 @@ export function remainingUntil(endAt: number, nowMs = Date.now()): number {
   return Math.max(0, Math.ceil((endAt - nowMs) / 1000))
 }
 
+/** Native-notification body shown when a focus or break phase completes. */
+export function phaseFinishedMessage(mode: TimerMode): string {
+  if (mode === 'focus_time') return 'Focus session finished!'
+  return mode === 'short_break_time' ? 'Short break is over!' : 'Long break is over!'
+}
+
+/** True when a running phase's wall-clock end has already passed. */
+export function phaseExpired(running: boolean, endAt: number | null, nowMs = Date.now()): boolean {
+  return running && endAt !== null && nowMs >= endAt
+}
+
 /**
  * True only when the current mode's configured duration actually changed.
  * Config refreshes (sync, reconnect) return a new row object with the same
