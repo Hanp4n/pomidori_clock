@@ -38,6 +38,7 @@ const NewCoStudyDialog = () => {
   const [focus, setFocus] = useState<number | null>(configMinutes(config).focus)
   const [shortBreak, setShortBreak] = useState<number | null>(configMinutes(config).short)
   const [longBreak, setLongBreak] = useState<number | null>(configMinutes(config).long)
+  const [longBreakCount, setLongBreakCount] = useState<number | null>(config?.long_break_count ?? 4)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -49,6 +50,7 @@ const NewCoStudyDialog = () => {
       setFocus(minutes.focus)
       setShortBreak(minutes.short)
       setLongBreak(minutes.long)
+      setLongBreakCount(config?.long_break_count ?? 4)
     }
   }
 
@@ -68,13 +70,13 @@ const NewCoStudyDialog = () => {
             focus_time: config.focus_time * 60,
             short_break_time: config.short_break_time * 60,
             long_break_time: config.long_break_time * 60,
-            long_break_count: config.long_break_count,
+            long_break_count: Math.max(1, Math.round(longBreakCount ?? 1)),
           }
         : {
             focus_time: minutesOrOne(focus) * 60,
             short_break_time: minutesOrOne(shortBreak) * 60,
             long_break_time: minutesOrOne(longBreak) * 60,
-            long_break_count: config?.long_break_count ?? 4,
+            long_break_count: Math.max(1, Math.round(longBreakCount ?? 1)),
           }
       await startCoStudy(selected, times)
       setSelected([])
@@ -147,6 +149,17 @@ const NewCoStudyDialog = () => {
             </div>
           </div>
         )}
+
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="costudy-long-count">Long break every (sessions)</Label>
+          <Input
+            id="costudy-long-count"
+            type="number"
+            min={1}
+            value={longBreakCount ?? ''}
+            onChange={event => setLongBreakCount(numberInput(event.target))}
+          />
+        </div>
 
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
