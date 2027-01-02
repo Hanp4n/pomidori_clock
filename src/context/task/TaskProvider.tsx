@@ -7,6 +7,7 @@ import { useSync } from '../sync/SyncHook';
 import { createTask as createTaskOp, updateTask as updateTaskOp, getOperation, type OperationType } from '@/db/local-agnostic-operations';
 import { notifyLocalChange } from '../sync/sync-bus';
 import { TaskContext, type NewTaskInput } from './TaskContext';
+import { shouldUnlinkTaskSessions } from './task-undo';
 
 const TASK_COLUMNS = 'id, title, description, n_pomodoros as n_pomodoros, user_id, completed_pomodoros, is_completed, created_at, updated_at, deleted_at, is_synced';
 
@@ -85,6 +86,17 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     }
   }, [db, authStatus, localUserId]);
 
+  const unlinkTaskSessions = useCallback(async (taskId: string) => {
+    if (!db) return;
+    await db.execute(
+      `UPDATE "PomodoroSession"
+       SET "task_id" = NULL, "updated_at" = $1, "is_synced" = 0
+       WHERE "task_id" = $2 AND "user_id" = $3 AND "deleted_at" IS NULL`,
+      [new Date().toISOString(), taskId, localUserId],
+    );
+    notifyLocalChange("PomodoroSession");
+  }, [db, localUserId]);
+
   const addTask = useCallback(async (input: NewTaskInput, tagIds: string[] = []) => {
     if (!db) { console.error('addTask skipped: db unavailable'); return; }
     if (!input.title.trim()) return;
@@ -138,6 +150,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
     const { sql, values } = updateTaskOp(updated);
     await db.execute(sql, values);
+    if (shouldUnlinkTaskSessions(tasks[taskIndex], updated)) await unlinkTaskSessions(id);
     // ponytail: undefined tagIds means "don't touch tags" — a forgotten arg
     // must never silently wipe a task's categories.
     if (tagIds !== undefined) await replaceTaskTags(id, tagIds);
@@ -149,7 +162,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
     notifyLocalChange("TaskCategory");
     notifyLocalChange("Task");
-  }, [db, tasks, replaceTaskTags, fetchTaskTags]);
+  }, [db, tasks, replaceTaskTags, fetchTaskTags, unlinkTaskSessions]);
 
   const deleteTask = useCallback(async (task: LocalTask) => {
     if (!db) { console.error('deleteTask skipped: db unavailable'); return; }
@@ -189,13 +202,14 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
     const { sql, values } = updateTaskOp(updated);
     await db.execute(sql, values);
+    if (shouldUnlinkTaskSessions(tasks[taskIndex], updated)) await unlinkTaskSessions(id);
 
     const newTasks = [...tasks];
     newTasks[taskIndex] = updated;
     setTasks(newTasks);
 
     notifyLocalChange("Task");
-  }, [db, tasks]);
+  }, [db, tasks, unlinkTaskSessions]);
 
   const incrementTaskPomodoros = useCallback(async (id: string) => {
     if (!db) { console.error('incrementTaskPomodoros skipped: db unavailable'); return; }
