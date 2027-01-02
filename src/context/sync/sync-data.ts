@@ -4,6 +4,7 @@ import { getOperation } from "../../db/local-agnostic-operations";
 import { getMapper } from "./sync-mappers";
 import { diff, isNewer, type SyncableRegistry } from "./sync-diff";
 import {
+  isLinkPurgeable,
   isSessionPurgeable,
   isTombstonePurgeable,
   type PurgeCounts,
@@ -183,7 +184,7 @@ async function loadPurgeCandidates(
       [userId],
     ),
     conn.select<LinkTombstoneRow[]>(
-      `SELECT id, task_id, deleted_at, is_synced FROM "TaskCategory" WHERE user_id = $1 AND deleted_at IS NOT NULL`,
+      `SELECT id, task_id, deleted_at, is_synced FROM "TaskCategory" WHERE user_id = $1`,
       [userId],
     ),
     conn.select<TombstoneRow[]>(
@@ -202,7 +203,7 @@ async function loadPurgeCandidates(
   return {
     taskIds,
     linkIds: linkRows
-      .filter((row) => taskIdSet.has(row.task_id) || isTombstonePurgeable(row, cutoff))
+      .filter((row) => isLinkPurgeable(row, cutoff, taskIdSet))
       .map((row) => row.id),
     configIds: configRows.filter((row) => isTombstonePurgeable(row, cutoff)).map((row) => row.id),
     sessionIds: sessionRows

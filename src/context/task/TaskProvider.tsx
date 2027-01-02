@@ -4,7 +4,7 @@ import type { Tag } from '@/components/tasks/TagSelector';
 import { useDb } from '../db/DbHook';
 import { useAuth } from '../auth/AuthHook';
 import { useSync } from '../sync/SyncHook';
-import { createTask as createTaskOp, updateTask as updateTaskOp, getOperation, type OperationType } from '@/db/local-agnostic-operations';
+import { createTask as createTaskOp, updateTask as updateTaskOp, getOperation } from '@/db/local-agnostic-operations';
 import { notifyLocalChange } from '../sync/sync-bus';
 import { TaskContext, type NewTaskInput } from './TaskContext';
 import { shouldUnlinkTaskSessions } from './task-undo';
@@ -38,7 +38,9 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       `SELECT c.id, c.name, c.color, tc.task_id
        FROM TaskCategory tc
        JOIN Category c ON c.id = tc.category_id
-       WHERE tc.deleted_at IS NULL AND c.deleted_at IS NULL`,
+       LEFT JOIN Task t ON t.id = tc.task_id
+       WHERE c.deleted_at IS NULL
+         AND (tc.deleted_at IS NULL OR t.deleted_at IS NOT NULL)`,
     );
     return rows.reduce<Record<string, Tag[]>>((acc, row) => {
       (acc[row.task_id] ??= []).push({ id: row.id, name: row.name, color: row.color });
@@ -166,19 +168,14 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
   const deleteTask = useCallback(async (task: LocalTask) => {
     if (!db) { console.error('deleteTask skipped: db unavailable'); return; }
-    const deleteType: OperationType = authStatus === "guest" ? 'HARD_DELETE' : 'SOFT_DELETE';
-
-    const { sql: linkSql, values: linkValues } = getOperation("TaskCategory", deleteType)({ task_id: task.id });
-    await db.execute(linkSql, linkValues);
-    
-    const { sql, values } = getOperation("Task", deleteType)(task);
+    // Keep the task row and its category links so historical sessions still
+    // resolve their categories; purge deletes task, links and sessions together.
+    const { sql, values } = getOperation("Task", 'SOFT_DELETE')(task);
     await db.execute(sql, values);
 
     setTasks(prev => prev.filter(t => t.id !== task.id));
-    
     notifyLocalChange("Task");
-    notifyLocalChange("TaskCategory");
-  }, [db, authStatus]);
+  }, [db]);
 
   const clearCompleted = useCallback(async () => {
     await Promise.all(tasks.filter(t => t.is_completed === 1).map(deleteTask));

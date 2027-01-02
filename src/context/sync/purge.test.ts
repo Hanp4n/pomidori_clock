@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSessionPurgeable, isTombstonePurgeable, purgeCutoff } from './purge';
+import { isLinkPurgeable, isSessionPurgeable, isTombstonePurgeable, purgeCutoff } from './purge';
 
 describe('purgeCutoff', () => {
   it('returns null for "everything"', () => {
@@ -36,6 +36,20 @@ describe('isTombstonePurgeable', () => {
 
   it('treats every synced tombstone as old enough with the "everything" cutoff', () => {
     expect(isTombstonePurgeable({ deleted_at: recent, is_synced: 1 }, null)).toBe(true);
+  });
+});
+
+describe('isLinkPurgeable', () => {
+  const cutoff = '2026-01-01T00:00:00.000Z';
+
+  it('purges active links whose task is being purged', () => {
+    expect(isLinkPurgeable({ task_id: 't1', deleted_at: null, is_synced: 1 }, cutoff, new Set(['t1']))).toBe(true);
+    expect(isLinkPurgeable({ task_id: 't2', deleted_at: null, is_synced: 1 }, cutoff, new Set(['t1']))).toBe(false);
+  });
+
+  it('still purges old link tombstones on their own', () => {
+    const old = '2025-12-01T00:00:00.000Z';
+    expect(isLinkPurgeable({ task_id: 't2', deleted_at: old, is_synced: 1 }, cutoff, new Set())).toBe(true);
   });
 });
 

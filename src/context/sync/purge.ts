@@ -44,6 +44,15 @@ export function isTombstonePurgeable(
   return row.deleted_at != null && Boolean(row.is_synced) && isOlderThan(row.deleted_at, cutoff);
 }
 
+/** Links disappear with their task, even while they are still active. */
+export function isLinkPurgeable(
+  row: { task_id?: string | null; deleted_at?: string | null; is_synced?: boolean | number | null },
+  cutoff: string | null,
+  purgedTaskIds: Set<string>,
+): boolean {
+  return (row.task_id != null && purgedTaskIds.has(row.task_id)) || isTombstonePurgeable(row, cutoff);
+}
+
 /** Ended sessions age out; the running one (ended_at null) never does. */
 export function isSessionPurgeable(
   row: { ended_at?: string | null },
